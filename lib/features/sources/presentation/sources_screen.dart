@@ -366,6 +366,7 @@ class _MarrowSyncCard extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final t = context.tokens;
     final overview = ref.watch(effectiveOverviewProvider);
+    final refreshing = ref.watch(overviewRefreshingProvider);
     final metrics = overview.value?.metrics ?? const [];
     final count = metrics.where((m) => m.value != null).length;
     return _Panel(
@@ -435,14 +436,34 @@ class _MarrowSyncCard extends ConsumerWidget {
           Align(
             alignment: Alignment.centerLeft,
             child: OutlinedButton.icon(
-              onPressed: () => ref.read(overviewProvider.notifier).refresh(),
-              icon: const Icon(Icons.refresh_rounded, size: 16),
-              label: const Text('刷新数据'),
+              onPressed: refreshing ? null : () => _refresh(context, ref),
+              icon: refreshing
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.refresh_rounded, size: 16),
+              label: Text(refreshing ? '正在刷新' : '刷新数据'),
             ),
           ),
         ],
       ),
     );
+  }
+
+  Future<void> _refresh(BuildContext context, WidgetRef ref) async {
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    final message = await ref.read(overviewProvider.notifier).refresh();
+    if (!context.mounted) return;
+    messenger
+      ?..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(message ?? '数据已更新'),
+          duration: const Duration(seconds: 2),
+        ),
+      );
   }
 }
 
