@@ -418,7 +418,7 @@ class _MarrowSyncCard extends ConsumerWidget {
           ),
           const SizedBox(height: AppSpacing.sm),
           Text(
-            '苹果健康由 iPhone 上的 Marrow 按计划推送到 LifeOS，无需在本机授权 HealthKit。',
+            '苹果健康可由本机直接读取，也可继续由 iPhone 上的 Marrow 云端推送。',
             style: Theme.of(context).textTheme.bodySmall
                 ?.copyWith(color: t.textMuted),
           ),
