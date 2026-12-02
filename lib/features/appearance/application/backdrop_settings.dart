@@ -9,6 +9,16 @@ import '../../../core/auth/token_store.dart';
 
 enum BackdropSource { primary, classic, custom }
 
+const Set<String> _backdropVideoExtensions = {'.mp4', '.m4v', '.mov'};
+
+/// 只接受常见视频容器；iOS 相册导出的 MOV 也视为合法 MP4 背景素材。
+bool isSupportedBackdropVideo(String path) {
+  final lower = path.toLowerCase().trim();
+  final dot = lower.lastIndexOf('.');
+  if (dot < 0 || dot == lower.length - 1) return false;
+  return _backdropVideoExtensions.contains(lower.substring(dot));
+}
+
 /// 液态玻璃的着色。null 表示保持主题默认。
 enum GlassTint { none, ice, mint, dusk, blush, graphite }
 

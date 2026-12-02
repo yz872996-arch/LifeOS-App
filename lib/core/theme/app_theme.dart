@@ -260,11 +260,9 @@ class AppTheme {
     return [
       Shadow(
         color: Colors.black.withValues(
-          alpha: dark
-              ? (strong ? 0.38 : 0.24)
-              : (strong ? 0.20 : 0.12),
+          alpha: dark ? (strong ? 0.48 : 0.34) : (strong ? 0.28 : 0.18),
         ),
-        blurRadius: strong ? 9 : 6,
+        blurRadius: strong ? 12 : 8,
         offset: const Offset(0, 1),
       ),
     ];

@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:lifeos_app/core/theme/app_theme.dart';
+import 'package:lifeos_app/core/ui/motion.dart';
 import 'package:lifeos_app/features/dashboard/data/dashboard_repository.dart';
 import 'package:lifeos_app/features/dashboard/domain/overview.dart';
 import 'package:lifeos_app/features/dashboard/presentation/overview_widgets.dart';
@@ -54,16 +55,16 @@ void main() {
   setUpAll(() => initializeDateFormatting('zh_CN'));
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
-  testWidgets('紧凑能量卡展示运动圆环与两项目标', (tester) async {
-    await tester.pumpWidget(_host(EnergySummaryCard(overview: _overview())));
-    await tester.pump(const Duration(milliseconds: 700));
+  testWidgets('身体指标胶囊可点击并带按压反馈', (tester) async {
+    final metric = Metric(key: 'steps', label: '步数', value: 6842, unit: '步');
+    await tester.pumpWidget(
+      _host(MetricPill(metric: metric, day: DateTime(2026, 12, 2))),
+    );
+    await tester.pump();
 
-    expect(find.text('Today'), findsNothing);
-    expect(find.text('今日能量'), findsNothing);
-    expect(find.text('320'), findsOneWidget);
-    expect(find.textContaining('目标 500 kcal'), findsOneWidget);
-    expect(find.text('1,460 / 2,050 kcal'), findsOneWidget);
-    expect(find.text('1.4 / 2.0 L'), findsOneWidget);
+    expect(find.text('步数'), findsOneWidget);
+    expect(find.text('6,842步'), findsOneWidget);
+    expect(find.byType(SpringPressable), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -91,18 +92,22 @@ void main() {
     expect(find.text('62'), findsNothing);
   });
 
-  testWidgets('主视觉使用后端下发的运动与饮水目标', (tester) async {
-    await tester.pumpWidget(
-      _host(
-        EnergySummaryCard(
-          overview: _overview(burnTarget: 650, waterTarget: 2600),
-        ),
-      ),
+  testWidgets('未知指标点击给出数值提示', (tester) async {
+    final metric = Metric(
+      key: 'blood_oxygen',
+      label: '血氧',
+      value: 98,
+      unit: '%',
     );
-    await tester.pump(const Duration(milliseconds: 700));
+    await tester.pumpWidget(
+      _host(MetricPill(metric: metric, day: DateTime(2026, 12, 2))),
+    );
+    await tester.pump();
 
-    expect(find.textContaining('目标 650 kcal'), findsOneWidget);
-    expect(find.text('1.4 / 2.6 L'), findsOneWidget);
+    await tester.tap(find.byType(MetricPill));
+    await tester.pump();
+
+    expect(find.text('血氧 98%'), findsOneWidget);
   });
 
   testWidgets('指标卡趋势线铺满卡片宽度', (tester) async {

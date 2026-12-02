@@ -270,13 +270,19 @@ class PerformanceSettings extends ConsumerWidget {
     try {
       final picked = await ImagePicker().pickVideo(source: ImageSource.gallery);
       if (picked == null) return;
+      if (!isSupportedBackdropVideo(picked.path)) {
+        if (!context.mounted) return;
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text('请选择 MP4 视频（也支持 MOV）')));
+        return;
+      }
       final source = File(picked.path);
       final size = await source.length();
       if (size > 200 * 1024 * 1024) {
         if (!context.mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('视频超过 200MB，请换一个更短的片段')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('视频超过 200MB，请换一个更短的片段')));
         return;
       }
       final dir = await getApplicationSupportDirectory();
@@ -434,12 +440,12 @@ class _CustomVideoTile extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                '动态背景',
+                'MP4 背景',
                 style: Theme.of(context).textTheme.bodyMedium
                     ?.copyWith(fontWeight: FontWeight.w600),
               ),
               Text(
-                exists ? '使用相册中的视频' : '从相册选择一个视频',
+                exists ? '已选择 MP4 背景' : '选择 MP4 作为背景',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: Theme.of(context).textTheme.bodySmall
@@ -450,7 +456,7 @@ class _CustomVideoTile extends StatelessWidget {
         ),
         if (exists)
           IconButton(
-            tooltip: '清除动态背景',
+            tooltip: '清除 MP4 背景',
             onPressed: onClear,
             icon: const Icon(Icons.close_rounded, size: 18),
           ),

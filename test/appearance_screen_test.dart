@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lifeos_app/core/theme/app_theme.dart';
+import 'package:lifeos_app/features/appearance/application/backdrop_settings.dart';
 import 'package:lifeos_app/features/appearance/presentation/appearance_screen.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -30,11 +31,21 @@ void main() {
     expect(find.text('透明度'), findsOneWidget);
     expect(find.text('动态背景'), findsWidgets);
     expect(find.text('素材'), findsOneWidget);
+    expect(find.text('选择 MP4 作为背景'), findsOneWidget);
   });
 
   testWidgets('外观页在手机窄屏下正常排布', (tester) async {
     await _pumpAt(tester, const Size(320, 700));
     expect(tester.takeException(), isNull);
     expect(find.text('压暗'), findsOneWidget);
+  });
+
+  test('只接受常见视频容器作为 MP4 背景', () {
+    expect(isSupportedBackdropVideo('/tmp/backdrop.mp4'), isTrue);
+    expect(isSupportedBackdropVideo('/tmp/backdrop.MP4'), isTrue);
+    expect(isSupportedBackdropVideo('/tmp/backdrop.mov'), isTrue);
+    expect(isSupportedBackdropVideo('/tmp/backdrop.jpg'), isFalse);
+    expect(isSupportedBackdropVideo('/tmp/backdrop'), isFalse);
+    expect(isSupportedBackdropVideo('/tmp/backdrop.mp4.txt'), isFalse);
   });
 }

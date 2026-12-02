@@ -1,5 +1,3 @@
-import 'dart:math' as math;
-
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -9,382 +7,11 @@ import '../../../core/api/api_failure.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/ui/format.dart';
 import '../../../core/ui/liquid_glass.dart';
+import '../../../core/ui/motion.dart';
 import '../application/day_status.dart';
 import '../data/dashboard_repository.dart';
 import '../domain/overview.dart';
 import 'metric_detail_screen.dart';
-
-/// 旧后端兼容兜底；新后端通过 overview.energy 下发用户目标。
-const double kDefaultBurnTargetKcal = 500;
-
-/// 旧后端兼容兜底；新后端通过 overview.energy 下发用户目标。
-const double kDefaultWaterTargetMl = 2000;
-
-/// 概览顶部紧凑能量卡：运动消耗圆环 + 摄入/饮水进度条。
-class EnergySummaryCard extends StatelessWidget {
-  const EnergySummaryCard({
-    super.key,
-    required this.overview,
-    this.locked = false,
-    this.onLongPress,
-    this.onDoubleTap,
-    this.onOpenBurned,
-    this.onOpenIntake,
-    this.onOpenWater,
-  });
-
-  final Overview overview;
-  final bool locked;
-  final VoidCallback? onLongPress;
-  final VoidCallback? onDoubleTap;
-  final VoidCallback? onOpenBurned;
-  final VoidCallback? onOpenIntake;
-  final VoidCallback? onOpenWater;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = context.tokens;
-    final energy = overview.energy;
-    final burnTarget = energy.burnTargetKcal ?? kDefaultBurnTargetKcal;
-    final waterTarget = energy.waterTargetMl ?? kDefaultWaterTargetMl;
-    final burnRatio = (energy.burned / burnTarget).clamp(0.0, 1.0);
-    final intakeTarget = energy.targetKcal;
-    final intakeRatio = intakeTarget != null && intakeTarget > 0
-        ? (energy.intake / intakeTarget).clamp(0.0, 1.0)
-        : 0.0;
-    final waterRatio = (overview.waterMl / waterTarget).clamp(0.0, 1.0);
-
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onLongPress: onLongPress,
-      onDoubleTap: onDoubleTap,
-      child: ContentSurface(
-        padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            if (locked)
-              Align(
-                alignment: Alignment.centerRight,
-                child: Padding(
-                  padding: const EdgeInsets.only(bottom: 6),
-                  child: _LockChip(label: '已锁定'),
-                ),
-              ),
-            LayoutBuilder(
-              builder: (context, constraints) {
-                final wide = constraints.maxWidth >= 330;
-                final ring = _BurnRing(
-                  size: wide ? 112 : 104,
-                  compact: true,
-                  locked: locked,
-                  value: energy.burned,
-                  target: burnTarget,
-                  ratio: burnRatio,
-                  color: t.amber,
-                  onTap: onOpenBurned,
-                  onLongPress: onLongPress,
-                );
-                final bars = Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    _GoalBar(
-                      label: '摄入',
-                      valueText: intakeTarget == null
-                          ? '${fmtKcal(energy.intake)} / 未设置 kcal'
-                          : '${fmtKcal(energy.intake)} / '
-                                '${fmtKcal(intakeTarget)} kcal',
-                      ratio: intakeRatio,
-                      color: t.accent,
-                      onTap: onOpenIntake,
-                      onLongPress: onLongPress,
-                    ),
-                    const SizedBox(height: 16),
-                    _GoalBar(
-                      label: '饮水',
-                      valueText:
-                          '${fmtNumber(overview.waterMl / 1000, fraction: 1)} / '
-                          '${fmtNumber(waterTarget / 1000, fraction: 1)} L',
-                      ratio: waterRatio,
-                      color: t.info,
-                      onTap: onOpenWater,
-                      onLongPress: onLongPress,
-                    ),
-                  ],
-                );
-                if (!wide) {
-                  return Column(
-                    children: [ring, const SizedBox(height: 10), bars],
-                  );
-                }
-                return Row(
-                  crossAxisAlignment: CrossAxisAlignment.center,
-                  children: [
-                    ring,
-                    const SizedBox(width: 28),
-                    Expanded(child: bars),
-                  ],
-                );
-              },
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _BurnRing extends StatelessWidget {
-  const _BurnRing({
-    required this.size,
-    this.compact = false,
-    this.locked = false,
-    required this.value,
-    required this.target,
-    required this.ratio,
-    required this.color,
-    this.onTap,
-    this.onLongPress,
-  });
-
-  final double size;
-  final bool compact;
-  final bool locked;
-  final double value;
-  final double target;
-  final double ratio;
-  final Color color;
-  final VoidCallback? onTap;
-  final VoidCallback? onLongPress;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = context.tokens;
-    final percent = (ratio * 100).round();
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: onTap,
-      onLongPress: onLongPress,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          SizedBox.square(
-            dimension: size,
-            child: Stack(
-              alignment: Alignment.center,
-              children: [
-                Positioned.fill(
-                  child: CustomPaint(
-                    painter: _RingPainter(
-                      ratio: ratio,
-                      color: color,
-                      track: t.surfaceAlt.withValues(alpha: 0.9),
-                    ),
-                  ),
-                ),
-                Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      fmtKcal(value),
-                      style: Theme.of(context).textTheme.headlineMedium
-                          ?.copyWith(
-                            fontSize: compact ? 21 : 34,
-                            fontWeight: FontWeight.w800,
-                            height: 1.05,
-                            letterSpacing: 0,
-                          ),
-                    ),
-                    Text(
-                      'kcal',
-                      style: Theme.of(context).textTheme.bodySmall
-                          ?.copyWith(
-                            color: t.textMuted,
-                            fontSize: compact ? 9 : 11,
-                          ),
-                    ),
-                    SizedBox(height: compact ? 2 : 4),
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        if (locked) ...[
-                          Icon(
-                            Icons.lock_rounded,
-                            size: compact ? 9 : 11,
-                            color: t.textMuted,
-                          ),
-                          const SizedBox(width: 2),
-                        ],
-                        Text(
-                          '运动消耗',
-                          style: Theme.of(context).textTheme.bodySmall
-                              ?.copyWith(
-                                color: t.textMuted,
-                                fontSize: compact ? 9.5 : 11.5,
-                                fontWeight: FontWeight.w600,
-                              ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-          SizedBox(height: compact ? 4 : 8),
-          Text(
-            '目标 ${fmtKcal(target)} kcal · $percent%',
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: Theme.of(context).textTheme.bodySmall
-                ?.copyWith(color: t.textMuted, fontSize: compact ? 9.5 : 11),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _RingPainter extends CustomPainter {
-  const _RingPainter({
-    required this.ratio,
-    required this.color,
-    required this.track,
-  });
-
-  final double ratio;
-  final Color color;
-  final Color track;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final stroke = size.width * 0.085;
-    final center = size.center(Offset.zero);
-    final rect = Rect.fromCircle(
-      center: center,
-      radius: (size.width - stroke) / 2,
-    );
-    final trackPaint = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = stroke
-      ..strokeCap = StrokeCap.round
-      ..color = track;
-    canvas.drawCircle(center, rect.width / 2, trackPaint);
-    if (ratio <= 0) return;
-    final progressPaint = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = stroke
-      ..strokeCap = StrokeCap.round
-      ..color = color;
-    canvas.drawArc(
-      rect,
-      -math.pi / 2,
-      2 * math.pi * ratio.clamp(0.0, 1.0),
-      false,
-      progressPaint,
-    );
-  }
-
-  @override
-  bool shouldRepaint(covariant _RingPainter oldDelegate) =>
-      oldDelegate.ratio != ratio ||
-      oldDelegate.color != color ||
-      oldDelegate.track != track;
-}
-
-class _GoalBar extends StatelessWidget {
-  const _GoalBar({
-    required this.label,
-    required this.valueText,
-    required this.ratio,
-    required this.color,
-    this.onTap,
-    this.onLongPress,
-  });
-
-  final String label;
-  final String valueText;
-  final double ratio;
-  final Color color;
-  final VoidCallback? onTap;
-  final VoidCallback? onLongPress;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = context.tokens;
-    final percent = (ratio * 100).round();
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: onTap,
-      onLongPress: onLongPress,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              Text(
-                label,
-                style: Theme.of(context).textTheme.bodySmall
-                    ?.copyWith(fontWeight: FontWeight.w700, color: t.text),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  valueText,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  textAlign: TextAlign.right,
-                  style: Theme.of(context).textTheme.bodySmall
-                      ?.copyWith(color: t.textMuted, fontSize: 11.5),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Text(
-                '$percent%',
-                style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                  color: color,
-                  fontSize: 11.5,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 7),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(AppRadius.pill),
-            child: SizedBox(
-              height: 9,
-              child: Stack(
-                children: [
-                  Positioned.fill(
-                    child: ColoredBox(
-                      color: t.surfaceAlt.withValues(alpha: 0.85),
-                    ),
-                  ),
-                  Positioned.fill(
-                    child: Align(
-                      alignment: Alignment.centerLeft,
-                      child: TweenAnimationBuilder<double>(
-                        tween: Tween(begin: 0, end: ratio),
-                        duration: const Duration(milliseconds: 650),
-                        curve: AppMotion.smooth,
-                        builder: (context, value, _) => FractionallySizedBox(
-                          widthFactor: value,
-                          heightFactor: 1,
-                          child: ColoredBox(color: color),
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
 
 /// 今日状态 + 记账卡片，宽屏并排、窄屏堆叠。
 class StatusBudgetRow extends StatelessWidget {
@@ -919,35 +546,90 @@ class _BudgetDialogState extends State<_BudgetDialog> {
   }
 }
 
-class _LockChip extends StatelessWidget {
-  const _LockChip({required this.label});
+/// 把后端指标 key 映射到详情页的 [MetricKind]；未覆盖的指标返回 null。
+MetricKind? metricKindForKey(String key) => switch (key) {
+  'intake' => MetricKind.intake,
+  'burned' => MetricKind.burned,
+  'sleep' || 'sleep_hours' => MetricKind.sleep,
+  'water' || 'water_ml' => MetricKind.water,
+  'spend' => MetricKind.spend,
+  'steps' => MetricKind.steps,
+  'resting_hr' => MetricKind.restingHr,
+  'hrv' => MetricKind.hrv,
+  'weight_kg' => MetricKind.weight,
+  _ => null,
+};
 
-  final String label;
+/// 指标点击：已知指标进入详情，未知指标给出轻提示。
+void openMetricOrHint(BuildContext context, Metric metric, DateTime day) {
+  final kind = metricKindForKey(metric.key);
+  if (kind != null) {
+    openMetricDetail(context, kind, day: day);
+    return;
+  }
+  final value = formatMetricValue(metric);
+  final messenger = ScaffoldMessenger.maybeOf(context);
+  messenger
+    ?..hideCurrentSnackBar()
+    ..showSnackBar(
+      SnackBar(
+        content: Text('${metric.label} $value'),
+        duration: const Duration(milliseconds: 900),
+      ),
+    );
+}
+
+String formatMetricValue(Metric metric) {
+  final value = metric.value;
+  if (value == null) return '—';
+  final whole = value == value.roundToDouble();
+  return '${fmtNumber(value, fraction: whole ? 0 : 1)}${metric.unit}';
+}
+
+/// 身体指标胶囊：点击打开详情，带缩放与震动反馈。
+class MetricPill extends StatelessWidget {
+  const MetricPill({super.key, required this.metric, required this.day});
+
+  final Metric metric;
+  final DateTime day;
 
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
-      decoration: BoxDecoration(
-        color: t.surfaceAlt.withValues(alpha: 0.8),
-        borderRadius: BorderRadius.circular(AppRadius.pill),
-        border: Border.all(color: t.border),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(Icons.lock_rounded, size: 12, color: t.textMuted),
-          const SizedBox(width: 4),
-          Text(
-            label,
-            style: Theme.of(context).textTheme.bodySmall?.copyWith(
-              color: t.textMuted,
-              fontWeight: FontWeight.w700,
-              fontSize: 10.5,
+    final value = formatMetricValue(metric);
+    return SpringPressable(
+      onTap: () => openMetricOrHint(context, metric, day),
+      semanticLabel: '${metric.label} $value',
+      borderRadius: BorderRadius.circular(AppRadius.pill),
+      pressedScale: 0.95,
+      hoverScale: 1.02,
+      hoverColor: t.accent.withValues(alpha: 0.05),
+      child: Container(
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpacing.sm,
+          vertical: AppSpacing.xs + 2,
+        ),
+        decoration: BoxDecoration(
+          color: t.surfaceAlt.withValues(alpha: 0.72),
+          borderRadius: BorderRadius.circular(AppRadius.pill),
+          border: Border.all(color: t.border.withValues(alpha: 0.72)),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              metric.label,
+              style: Theme.of(context).textTheme.bodySmall
+                  ?.copyWith(color: t.textMuted),
             ),
-          ),
-        ],
+            const SizedBox(width: AppSpacing.xs),
+            Text(
+              value,
+              style: Theme.of(context).textTheme.bodyMedium
+                  ?.copyWith(fontWeight: FontWeight.w600),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -1205,10 +887,8 @@ class _MetricCard extends StatelessWidget {
                     alignment: Alignment.centerLeft,
                     child: Text(
                       '暂无趋势',
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        color: t.textMuted,
-                        fontSize: 10,
-                      ),
+                      style: Theme.of(context).textTheme.bodySmall
+                          ?.copyWith(color: t.textMuted, fontSize: 10),
                     ),
                   ),
           ),

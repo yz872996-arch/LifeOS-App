@@ -16,7 +16,7 @@ class LiquidGlass extends StatelessWidget {
     this.padding,
     this.borderRadius = const BorderRadius.all(Radius.circular(AppRadius.xl)),
     this.strong = false,
-    this.blur = 0.9,
+    this.blur = 0.68,
     this.tint,
     this.showShadow = true,
   });
@@ -230,9 +230,8 @@ class ContentSurface extends StatelessWidget {
         : ClipRRect(
             borderRadius: borderRadius,
             child: BackdropFilter(
-              // 低强度模糊保留背景层次，同时避免大面积 BackdropFilter
-              // 在高刷手机上拖慢滚动。
-              filter: ui.ImageFilter.blur(sigmaX: 6, sigmaY: 6),
+              // 低强度模糊保留背景可读层次，同时减轻高刷手机上的合成开销。
+              filter: ui.ImageFilter.blur(sigmaX: 3.2, sigmaY: 3.2),
               child: surface,
             ),
           );

@@ -14,7 +14,6 @@ import 'package:lifeos_app/features/dashboard/data/dashboard_repository.dart';
 import 'package:lifeos_app/features/dashboard/domain/overview.dart';
 import 'package:lifeos_app/features/dashboard/presentation/home_screen.dart';
 import 'package:lifeos_app/features/dashboard/presentation/metric_detail_screen.dart';
-import 'package:lifeos_app/features/dashboard/presentation/overview_widgets.dart';
 import 'package:lifeos_app/features/discover/presentation/discover_screen.dart';
 import 'package:lifeos_app/features/ledger/presentation/ledger_screen.dart';
 import 'package:lifeos_app/features/settings/presentation/settings_screen.dart';
@@ -317,31 +316,38 @@ void main() {
     expect(find.text('登录已失效，请重新登录'), findsOneWidget);
   });
 
-  testWidgets('概览长按可修正数据，双击锁定后显示锁定标记', (tester) async {
-    await pumpAt(
-      tester,
-      _shell(
-        const OverviewScreen(),
-        section: AppSection.overview,
-        title: '概览',
-        subtitle: '家庭健康与日常记录',
+  testWidgets('总览点击日期标题打开完整日历', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          sessionProvider.overrideWith(_FakeSessionController.new),
+          overviewProvider.overrideWith(_FakeOverviewController.new),
+          overviewTrendProvider.overrideWith(
+            (ref) async => List<Overview>.filled(7, _overview),
+          ),
+          dailyBudgetProvider.overrideWith((ref) async => 100.0),
+          windowsRendererStoreProvider.overrideWithValue(rendererStore),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.light(),
+          home: const Scaffold(body: TotalsScreen()),
+        ),
       ),
-      const Size(390, 844),
     );
-    await tester.longPress(find.byType(EnergySummaryCard));
-    await tester.pumpAndSettle();
-    expect(find.text('修正这一天的数据'), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 350));
+    await tester.pump(const Duration(milliseconds: 16));
 
-    await tester.enterText(find.byType(TextField).first, '2000');
-    await tester.tap(find.text('保存'));
-    await tester.pumpAndSettle();
-    expect(find.textContaining('2,000 / 2,050'), findsOneWidget);
+    expect(find.textContaining('目标 500 kcal'), findsNothing);
+    expect(find.textContaining('/ 2,050 kcal'), findsNothing);
+    expect(find.text('运动消耗'), findsOneWidget);
 
-    await tester.tap(find.byType(EnergySummaryCard));
-    await tester.pump(const Duration(milliseconds: 80));
-    await tester.tap(find.byType(EnergySummaryCard));
-    await tester.pumpAndSettle();
-    expect(find.text('已锁定'), findsOneWidget);
+    await tester.tap(find.byKey(dayPickerTriggerKey).first);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.byType(DatePickerDialog), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

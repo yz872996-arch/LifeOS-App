@@ -13,8 +13,10 @@ import '../../auth/application/session.dart';
 import '../application/day_override.dart';
 import '../application/overview_controller.dart';
 import '../domain/overview.dart';
-import 'metric_detail_screen.dart';
 import 'overview_widgets.dart';
+
+/// 日期标题的点击入口，桌面与移动布局共用。
+const Key dayPickerTriggerKey = Key('day-picker-trigger');
 
 class OverviewScreen extends ConsumerWidget {
   const OverviewScreen({super.key});
@@ -242,8 +244,6 @@ class _OverviewBody extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final t = context.tokens;
-    final override = ref.watch(dayOverrideProvider)[fmtIsoDay(overview.date)];
-    final locked = override?.locked ?? false;
     return LayoutBuilder(
       builder: (context, constraints) {
         final wide = constraints.maxWidth >= AppBreakpoints.wideContent;
@@ -263,32 +263,6 @@ class _OverviewBody extends ConsumerWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              EnergySummaryCard(
-                overview: overview,
-                locked: locked,
-                onLongPress: () => _openDayEditor(context, ref, overview),
-                onDoubleTap: override == null
-                    ? null
-                    : () => ref
-                          .read(dayOverrideProvider.notifier)
-                          .toggleLock(overview.date),
-                onOpenBurned: () => openMetricDetail(
-                  context,
-                  MetricKind.burned,
-                  day: overview.date,
-                ),
-                onOpenIntake: () => openMetricDetail(
-                  context,
-                  MetricKind.intake,
-                  day: overview.date,
-                ),
-                onOpenWater: () => openMetricDetail(
-                  context,
-                  MetricKind.water,
-                  day: overview.date,
-                ),
-              ),
-              const SizedBox(height: AppSpacing.md),
               StatusBudgetRow(overview: overview),
               const SizedBox(height: AppSpacing.lg),
               MetricGrid(
@@ -394,9 +368,7 @@ class _DashboardBody extends ConsumerWidget {
     return LayoutBuilder(
       builder: (context, constraints) {
         final wide = constraints.maxWidth >= AppBreakpoints.wideContent;
-        return wide
-            ? _desktopBody(context, ref)
-            : _mobileBody(context, ref);
+        return wide ? _desktopBody(context, ref) : _mobileBody(context, ref);
       },
     );
   }
@@ -447,10 +419,7 @@ class _DashboardBody extends ConsumerWidget {
         ),
         if (overview.metrics.isNotEmpty) ...[
           const SizedBox(height: AppSpacing.lg),
-          ScrollReveal(
-            order: 4,
-            child: _MetricsSection(metrics: overview.metrics),
-          ),
+          ScrollReveal(order: 4, child: _MetricsSection(overview: overview)),
         ],
         if (deviceLabel != null && deviceLabel!.isNotEmpty) ...[
           const SizedBox(height: AppSpacing.lg),
@@ -540,7 +509,7 @@ class _DashboardBody extends ConsumerWidget {
                 children: [
                   ScrollReveal(
                     order: 1,
-                    child: _MetricsPanel(metrics: overview.metrics),
+                    child: _MetricsPanel(overview: overview),
                   ),
                 ],
               ),
@@ -585,23 +554,29 @@ class _DesktopDayBar extends StatelessWidget {
       child: Row(
         children: [
           GestureDetector(
+            key: dayPickerTriggerKey,
             behavior: HitTestBehavior.opaque,
+            onTap: () => _pickDay(context, overview.date, onPickDate),
             onLongPress: () => _pickDay(context, overview.date, onPickDate),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  fmtDayHeader(overview.date),
-                  style: Theme.of(context).textTheme.headlineMedium
-                      ?.copyWith(fontSize: 24, height: 1.15),
-                ),
-                const SizedBox(height: 3),
-                Text(
-                  overview.isToday ? '今天' : '历史记录',
-                  style: Theme.of(context).textTheme.bodySmall
-                      ?.copyWith(color: t.textMuted),
-                ),
-              ],
+            child: Semantics(
+              button: true,
+              label: '选择日期',
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    fmtDayHeader(overview.date),
+                    style: Theme.of(context).textTheme.headlineMedium
+                        ?.copyWith(fontSize: 24, height: 1.15),
+                  ),
+                  const SizedBox(height: 3),
+                  Text(
+                    overview.isToday ? '今天' : '历史记录',
+                    style: Theme.of(context).textTheme.bodySmall
+                        ?.copyWith(color: t.textMuted),
+                  ),
+                ],
+              ),
             ),
           ),
           const Spacer(),
@@ -663,13 +638,14 @@ class _SoftIconButton extends StatelessWidget {
 }
 
 class _MetricsPanel extends StatelessWidget {
-  const _MetricsPanel({required this.metrics});
+  const _MetricsPanel({required this.overview});
 
-  final List<Metric> metrics;
+  final Overview overview;
 
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
+    final metrics = overview.metrics;
     return _Panel(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -697,23 +673,35 @@ class _MetricsPanel extends StatelessWidget {
           else
             for (var i = 0; i < metrics.length; i++) ...[
               if (i > 0) const Divider(height: 14),
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      metrics[i].label,
-                      style: Theme.of(context).textTheme.bodySmall
-                          ?.copyWith(color: t.textMuted),
-                    ),
+              SpringPressable(
+                onTap: () =>
+                    openMetricOrHint(context, metrics[i], overview.date),
+                semanticLabel: metrics[i].label,
+                borderRadius: BorderRadius.circular(AppRadius.sm),
+                pressedScale: 0.98,
+                hoverColor: t.accent.withValues(alpha: 0.05),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 4,
+                    vertical: 6,
                   ),
-                  Text(
-                    metrics[i].value == null
-                        ? '—'
-                        : '${fmtNumber(metrics[i].value, fraction: 1)}${metrics[i].unit}',
-                    style: Theme.of(context).textTheme.bodyMedium
-                        ?.copyWith(fontWeight: FontWeight.w600),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          metrics[i].label,
+                          style: Theme.of(context).textTheme.bodySmall
+                              ?.copyWith(color: t.textMuted),
+                        ),
+                      ),
+                      Text(
+                        formatMetricValue(metrics[i]),
+                        style: Theme.of(context).textTheme.bodyMedium
+                            ?.copyWith(fontWeight: FontWeight.w600),
+                      ),
+                    ],
                   ),
-                ],
+                ),
               ),
             ],
         ],
@@ -754,38 +742,44 @@ class _DaySwitcher extends StatelessWidget {
           ),
           Expanded(
             child: GestureDetector(
+              key: dayPickerTriggerKey,
               behavior: HitTestBehavior.opaque,
+              onTap: () => _pickDay(context, overview.date, onPickDate),
               onLongPress: () => _pickDay(context, overview.date, onPickDate),
-              child: Column(
-                children: [
-                  Text(
-                    fmtDayHeader(overview.date),
-                    style: Theme.of(context).textTheme.titleLarge
-                        ?.copyWith(fontSize: 17),
-                  ),
-                  const SizedBox(height: 1),
-                  onToday == null
-                      ? Text(
-                          subtitle,
-                          style: Theme.of(context).textTheme.bodySmall
-                              ?.copyWith(color: t.textMuted),
-                        )
-                      : SpringPressable(
-                          onTap: onToday,
-                          semanticLabel: '回到今天',
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 8,
-                              vertical: 2,
-                            ),
-                            child: Text(
-                              '$subtitle · 回到今天',
-                              style: Theme.of(context).textTheme.bodySmall
-                                  ?.copyWith(color: t.accent),
+              child: Semantics(
+                button: true,
+                label: '选择日期',
+                child: Column(
+                  children: [
+                    Text(
+                      fmtDayHeader(overview.date),
+                      style: Theme.of(context).textTheme.titleLarge
+                          ?.copyWith(fontSize: 17),
+                    ),
+                    const SizedBox(height: 1),
+                    onToday == null
+                        ? Text(
+                            subtitle,
+                            style: Theme.of(context).textTheme.bodySmall
+                                ?.copyWith(color: t.textMuted),
+                          )
+                        : SpringPressable(
+                            onTap: onToday,
+                            semanticLabel: '回到今天',
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 2,
+                              ),
+                              child: Text(
+                                '$subtitle · 回到今天',
+                                style: Theme.of(context).textTheme.bodySmall
+                                    ?.copyWith(color: t.accent),
+                              ),
                             ),
                           ),
-                        ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),
@@ -957,13 +951,12 @@ class _WorkoutsSection extends StatelessWidget {
 }
 
 class _MetricsSection extends StatelessWidget {
-  const _MetricsSection({required this.metrics});
+  const _MetricsSection({required this.overview});
 
-  final List<Metric> metrics;
+  final Overview overview;
 
   @override
   Widget build(BuildContext context) {
-    final t = context.tokens;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -973,36 +966,8 @@ class _MetricsSection extends StatelessWidget {
           spacing: AppSpacing.sm,
           runSpacing: AppSpacing.sm,
           children: [
-            for (final metric in metrics)
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: AppSpacing.sm,
-                  vertical: AppSpacing.xs + 2,
-                ),
-                decoration: BoxDecoration(
-                  color: t.surfaceAlt.withValues(alpha: 0.72),
-                  borderRadius: BorderRadius.circular(AppRadius.pill),
-                  border: Border.all(color: t.border.withValues(alpha: 0.72)),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      metric.label,
-                      style: Theme.of(context).textTheme.bodySmall
-                          ?.copyWith(color: t.textMuted),
-                    ),
-                    const SizedBox(width: AppSpacing.xs),
-                    Text(
-                      metric.value == null
-                          ? '—'
-                          : '${fmtNumber(metric.value, fraction: 1)}${metric.unit}',
-                      style: Theme.of(context).textTheme.bodyMedium
-                          ?.copyWith(fontWeight: FontWeight.w600),
-                    ),
-                  ],
-                ),
-              ),
+            for (final metric in overview.metrics)
+              MetricPill(metric: metric, day: overview.date),
           ],
         ),
       ],
