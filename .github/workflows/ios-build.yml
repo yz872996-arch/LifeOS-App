@@ -7,7 +7,9 @@ on:
 
 jobs:
   build:
-    runs-on: macos-latest
+    # macos-latest currently maps to the macos-26 ARM64 image, whose pool has
+    # been cancelling queued jobs; pin macos-15 for a reliable hosted runner.
+    runs-on: macos-15
     timeout-minutes: 40
 
     steps:
