@@ -1,0 +1,392 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../core/api/api_failure.dart';
+import '../../../core/auth/token_store.dart';
+import '../../../core/config/app_config.dart';
+import '../../../core/platform/device_info.dart';
+import '../data/auth_repository.dart';
+import '../domain/device.dart';
+import '../domain/user_profile.dart';
+
+final sessionProvider = AsyncNotifierProvider<SessionController, SessionState>(
+  SessionController.new,
+);
+
+class SessionState {
+  const SessionState.signedOut({this.notice})
+    : signedIn = false,
+      user = null,
+      device = null,
+      family = null,
+      offline = false;
+
+  const SessionState.signedIn(
+    UserProfile this.user, {
+    this.device,
+    this.family,
+    this.offline = false,
+    this.notice,
+  }) : signedIn = true;
+
+  final bool signedIn;
+  final UserProfile? user;
+  final Device? device;
+  final FamilyInfo? family;
+  final bool offline;
+  final String? notice;
+}
+
+class SessionController extends AsyncNotifier<SessionState> {
+  int _generation = 0;
+
+  @override
+  FutureOr<SessionState> build() {
+    ref.keepAlive();
+    final store = ref.watch(tokenStoreProvider);
+    final token = store.cachedToken;
+    if (token == null || token.isEmpty) {
+      return _buildWithoutToken(store);
+    }
+    final generation = ++_generation;
+    unawaited(_revalidateSession(store, generation));
+    return _cachedSession(store);
+  }
+
+  Future<SessionState> _buildWithoutToken(TokenStore store) async {
+    if (kDebugMode && AppConfig.previewUsername.isNotEmpty) {
+      try {
+        final result = await ref
+            .read(authRepositoryProvider)
+            .login(
+              baseUrl: AppConfig.defaultBaseUrl,
+              username: AppConfig.previewUsername,
+              password: AppConfig.previewPassword,
+              deviceName: defaultDeviceLabel(),
+              platform: platformName(),
+            );
+        return await _storeSession(result);
+      } catch (_) {
+        // 预览账号仅在显式传入 dart-define 时使用。
+      }
+    }
+    return const SessionState.signedOut();
+  }
+
+  SessionState _cachedSession(TokenStore store) {
+    final user = _cachedUser(store);
+    return SessionState.signedIn(
+      user,
+      device: Device(
+        id: '',
+        label: store.cachedLabel ?? user.displayName,
+        platform: store.cachedPlatform ?? platformName(),
+        role: user.role,
+      ),
+      family: _cachedFamily(store),
+    );
+  }
+
+  Future<void> _revalidateSession(TokenStore store, int generation) async {
+    try {
+      final snapshot = await ref.read(authRepositoryProvider).me();
+      if (!ref.mounted ||
+          generation != _generation ||
+          (store.cachedToken ?? '').isEmpty) {
+        return;
+      }
+      state = AsyncData(
+        SessionState.signedIn(
+          snapshot.user,
+          device: snapshot.device,
+          family: snapshot.family,
+        ),
+      );
+      await _remember(snapshot.user, snapshot.family);
+      ref.read(accountScopeProvider.notifier).refresh();
+    } on ApiFailure catch (failure) {
+      if (!ref.mounted || generation != _generation) return;
+      if (failure.isUnauthorized) {
+        await store.clearToken();
+        ref.read(accountScopeProvider.notifier).refresh();
+        state = const AsyncData(SessionState.signedOut(notice: '登录已失效，请重新登录'));
+        return;
+      }
+      final current = state.value;
+      if (current?.signedIn == true && current?.user != null) {
+        state = AsyncData(
+          SessionState.signedIn(
+            current!.user!,
+            device: current.device,
+            family: current.family,
+            offline: true,
+            notice: failure.message,
+          ),
+        );
+      }
+    } catch (_) {
+      if (!ref.mounted || generation != _generation) return;
+      final current = state.value;
+      if (current?.signedIn == true && current?.user != null) {
+        state = AsyncData(
+          SessionState.signedIn(
+            current!.user!,
+            device: current.device,
+            family: current.family,
+            offline: true,
+            notice: '连不上服务器，已显示本地缓存',
+          ),
+        );
+      }
+    }
+  }
+
+  void setConnectivityNotice(String message) {
+    final current = state.value;
+    if (current?.signedIn != true || current?.user == null) return;
+    if (current!.offline && current.notice == message) return;
+    state = AsyncData(
+      SessionState.signedIn(
+        current.user!,
+        device: current.device,
+        family: current.family,
+        offline: true,
+        notice: message,
+      ),
+    );
+  }
+
+  void clearConnectivityNotice() {
+    final current = state.value;
+    if (current?.signedIn != true || current?.user == null) return;
+    if (!current!.offline) return;
+    state = AsyncData(
+      SessionState.signedIn(
+        current.user!,
+        device: current.device,
+        family: current.family,
+      ),
+    );
+  }
+
+  UserProfile _cachedUser(TokenStore store) {
+    final raw = store.cachedUserJson;
+    if (raw != null && raw.isNotEmpty) {
+      try {
+        return UserProfile.fromJson(
+          Map<String, dynamic>.from(jsonDecode(raw) as Map),
+        );
+      } catch (_) {
+        // 旧版本没有缓存账号资料，退回设备名。
+      }
+    }
+    return UserProfile(
+      id: '',
+      username: '',
+      displayName: store.cachedLabel ?? defaultDeviceLabel(),
+      avatar: '',
+      role: 'owner',
+      familyId: '',
+      familyName: 'LifeOS 家庭',
+    );
+  }
+
+  FamilyInfo? _cachedFamily(TokenStore store) {
+    final raw = store.cachedFamilyJson;
+    if (raw == null || raw.isEmpty) return null;
+    try {
+      return FamilyInfo.fromJson(
+        Map<String, dynamic>.from(jsonDecode(raw) as Map),
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// 返回 null 表示成功，否则是给界面展示的错误文案。
+  Future<String?> login({
+    required String baseUrl,
+    required String username,
+    required String password,
+    required String deviceName,
+  }) async {
+    try {
+      final result = await ref
+          .read(authRepositoryProvider)
+          .login(
+            baseUrl: baseUrl,
+            username: username,
+            password: password,
+            deviceName: deviceName,
+            platform: platformName(),
+          );
+      await _applySession(result);
+      return null;
+    } on ApiFailure catch (failure) {
+      return failure.message;
+    } catch (_) {
+      return '登录失败，请稍后再试';
+    }
+  }
+
+  Future<String?> register({
+    required String baseUrl,
+    required String username,
+    required String password,
+    required String displayName,
+    required String inviteCode,
+    required String deviceName,
+  }) async {
+    try {
+      final result = await ref
+          .read(authRepositoryProvider)
+          .register(
+            baseUrl: baseUrl,
+            username: username,
+            password: password,
+            displayName: displayName,
+            inviteCode: inviteCode,
+            deviceName: deviceName,
+            platform: platformName(),
+          );
+      await _applySession(result);
+      return null;
+    } on ApiFailure catch (failure) {
+      return failure.message;
+    } catch (_) {
+      return '注册失败，请稍后再试';
+    }
+  }
+
+  Future<void> _applySession(SessionResult result) async {
+    _generation++;
+    state = AsyncData(await _storeSession(result));
+  }
+
+  Future<SessionState> _storeSession(SessionResult result) async {
+    final store = ref.read(tokenStoreProvider);
+    await store.saveSession(
+      token: result.token,
+      serverUrl: result.baseUrl,
+      label: result.device.label,
+      platform: result.device.platform,
+      userJson: jsonEncode(result.user.toJson()),
+      familyJson: result.family == null
+          ? null
+          : jsonEncode(result.family!.toJson()),
+    );
+    ref.read(accountScopeProvider.notifier).refresh();
+    ref.read(serverUrlProvider.notifier).applyLoaded(result.baseUrl);
+    return SessionState.signedIn(
+      result.user,
+      device: result.device,
+      family: result.family,
+    );
+  }
+
+  Future<void> _remember(UserProfile user, FamilyInfo? family) async {
+    await ref
+        .read(tokenStoreProvider)
+        .saveUserJson(
+          jsonEncode(user.toJson()),
+          familyJson: family == null ? null : jsonEncode(family.toJson()),
+        );
+  }
+
+  Future<String?> updateProfile({String? displayName, String? avatar}) async {
+    try {
+      final user = await ref
+          .read(authRepositoryProvider)
+          .updateProfile(displayName: displayName, avatar: avatar);
+      final current = state.value;
+      if (current != null && current.signedIn) {
+        state = AsyncData(
+          SessionState.signedIn(
+            user,
+            device: current.device,
+            family: current.family,
+            offline: current.offline,
+            notice: current.notice,
+          ),
+        );
+        await _remember(user, current.family);
+      }
+      return null;
+    } on ApiFailure catch (failure) {
+      return failure.message;
+    } catch (_) {
+      return '资料更新失败，请稍后再试';
+    }
+  }
+
+  /// 兼容旧版本配对流程；新界面只使用账号登录。
+  Future<String?> pair({
+    required String baseUrl,
+    required String code,
+    required String deviceName,
+  }) async {
+    final store = ref.read(tokenStoreProvider);
+    try {
+      final result = await ref
+          .read(authRepositoryProvider)
+          .pair(
+            baseUrl: baseUrl,
+            code: code.trim(),
+            deviceName: deviceName.trim(),
+            platform: platformName(),
+          );
+      final user = UserProfile(
+        id: result.device.id,
+        username: '',
+        displayName: result.device.label,
+        avatar: '',
+        role: result.device.role,
+        familyId: 'legacy',
+        familyName: 'LifeOS 家庭',
+      );
+      await store.saveSession(
+        token: result.token,
+        serverUrl: result.baseUrl,
+        label: result.device.label,
+        platform: result.device.platform,
+        userJson: jsonEncode(user.toJson()),
+      );
+      _generation++;
+      ref.read(accountScopeProvider.notifier).refresh();
+      ref.read(serverUrlProvider.notifier).applyLoaded(result.baseUrl);
+      state = AsyncData(SessionState.signedIn(user, device: result.device));
+      return null;
+    } on ApiFailure catch (failure) {
+      return failure.message;
+    } catch (_) {
+      return '配对失败，请稍后再试';
+    }
+  }
+
+  Future<void> signOut() async {
+    _generation++;
+    final current = state.value;
+    if (current != null && current.signedIn) {
+      try {
+        await ref.read(authRepositoryProvider).revoke();
+      } catch (_) {
+        // 离线或令牌已失效时，本地退出优先。
+      }
+    }
+    await ref.read(tokenStoreProvider).clearToken();
+    ref.read(accountScopeProvider.notifier).refresh();
+    state = const AsyncData(SessionState.signedOut());
+  }
+
+  Future<void> handleUnauthorized() async {
+    _generation++;
+    final current = state.value;
+    if (current != null && !current.signedIn) return;
+    await ref.read(tokenStoreProvider).clearToken();
+    ref.read(accountScopeProvider.notifier).refresh();
+    state = const AsyncData(SessionState.signedOut(notice: '登录已失效，请重新登录'));
+  }
+}

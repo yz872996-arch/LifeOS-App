@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <radialGradient id="white-bg-grad" cx="50%" cy="40%" r="70%" fx="50%" fy="30%">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="65%" stop-color="#FCFCFD"/>
+      <stop offset="100%" stop-color="#F2F4F7"/>
+    </radialGradient>
+
+    <filter id="icon-shadow" x="-10%" y="-10%" width="120%" height="125%">
+      <feDropShadow dx="0" dy="16" stdDeviation="20" flood-color="#101828" flood-opacity="0.08"/>
+    </filter>
+
+    <filter id="ribbon-glow" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="8" stdDeviation="12" flood-color="#101828" flood-opacity="0.15"/>
+    </filter>
+
+    <filter id="overlap-shadow" x="-30%" y="-30%" width="160%" height="160%">
+      <feDropShadow dx="-4" dy="6" stdDeviation="8" flood-color="#0E1E38" flood-opacity="0.25"/>
+    </filter>
+
+    <linearGradient id="grad-left" x1="220" y1="360" x2="540" y2="680" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#26E387"/>
+      <stop offset="45%" stop-color="#2AD6CC"/>
+      <stop offset="100%" stop-color="#3FAAF5"/>
+    </linearGradient>
+
+    <linearGradient id="grad-heart" x1="380" y1="380" x2="620" y2="680" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#5AD8FA"/>
+      <stop offset="50%" stop-color="#2D8EE3"/>
+      <stop offset="100%" stop-color="#194B9B"/>
+    </linearGradient>
+
+    <linearGradient id="grad-right" x1="430" y1="620" x2="780" y2="410" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#3FAAF5"/>
+      <stop offset="35%" stop-color="#8CD2F5"/>
+      <stop offset="65%" stop-color="#FFA87D"/>
+      <stop offset="100%" stop-color="#FF637B"/>
+    </linearGradient>
+
+    <linearGradient id="ribbon-highlight" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.5"/>
+      <stop offset="50%" stop-color="#FFFFFF" stop-opacity="0"/>
+      <stop offset="100%" stop-color="#000000" stop-opacity="0.08"/>
+    </linearGradient>
+  </defs>
+
+  <g filter="url(#icon-shadow)">
+    <rect x="64" y="64" width="896" height="896" rx="200" ry="200" fill="url(#white-bg-grad)"/>
+    <rect x="65.5" y="65.5" width="893" height="893" rx="198.5" ry="198.5" fill="none" stroke="#FFFFFF" stroke-opacity="0.8" stroke-width="3"/>
+    <rect x="64" y="64" width="896" height="896" rx="200" ry="200" fill="none" stroke="#000000" stroke-opacity="0.02" stroke-width="1.5"/>
+  </g>
+
+  <g filter="url(#ribbon-glow)" fill="none" stroke-width="44" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M 512 455 C 475 390, 375 395, 375 485 C 375 565, 465 625, 512 672 C 565 620, 650 555, 650 480 C 650 398, 550 390, 512 455 Z" stroke="url(#grad-heart)"/>
+    <path d="M 326 376 L 246 615 C 235 648, 255 674, 290 674 L 382 674 C 415 674, 438 656, 462 630" stroke="url(#grad-left)"/>
+    <g filter="url(#overlap-shadow)">
+      <path d="M 435 654 L 618 446 C 655 404, 738 400, 762 450 C 782 492, 732 522, 686 534 C 635 547, 608 575, 622 618 C 636 662, 718 680, 764 635 C 780 619, 788 602, 792 586" stroke="url(#grad-right)"/>
+    </g>
+    <g stroke="url(#ribbon-highlight)" stroke-width="40" opacity="0.65">
+      <path d="M 512 455 C 475 390, 375 395, 375 485 C 375 565, 465 625, 512 672 C 565 620, 650 555, 650 480 C 650 398, 550 390, 512 455 Z"/>
+      <path d="M 326 376 L 246 615 C 235 648, 255 674, 290 674 L 382 674 C 415 674, 438 656, 462 630"/>
+      <path d="M 435 654 L 618 446 C 655 404, 738 400, 762 450 C 782 492, 732 522, 686 534 C 635 547, 608 575, 622 618 C 636 662, 718 680, 764 635 C 780 619, 788 602, 792 586"/>
+    </g>
+  </g>
+
+  <text x="512" y="838" text-anchor="middle" fill="#344054" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Inter', 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="76" font-weight="400" letter-spacing="2.5">lifeos</text>
+</svg>

@@ -1,0 +1,281 @@
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+
+final tokenStoreProvider = Provider<TokenStore>(
+  (ref) => TokenStore(MemorySecureKeyValueStore()),
+);
+
+final accountScopeProvider = NotifierProvider<AccountScopeController, String>(
+  AccountScopeController.new,
+);
+
+class AccountScopeController extends Notifier<String> {
+  @override
+  String build() => ref.read(tokenStoreProvider).dataScope;
+
+  void refresh() {
+    state = ref.read(tokenStoreProvider).dataScope;
+  }
+}
+
+abstract interface class SecureKeyValueStore {
+  Future<String?> read(String key);
+
+  Future<void> write(String key, String value);
+
+  Future<void> delete(String key);
+}
+
+class FlutterSecureKeyValueStore implements SecureKeyValueStore {
+  const FlutterSecureKeyValueStore(this._storage);
+
+  final FlutterSecureStorage _storage;
+
+  @override
+  Future<String?> read(String key) => _storage.read(key: key);
+
+  @override
+  Future<void> write(String key, String value) =>
+      _storage.write(key: key, value: value);
+
+  @override
+  Future<void> delete(String key) => _storage.delete(key: key);
+}
+
+class MemorySecureKeyValueStore implements SecureKeyValueStore {
+  final Map<String, String> _values = {};
+
+  @override
+  Future<String?> read(String key) async => _values[key];
+
+  @override
+  Future<void> write(String key, String value) async {
+    _values[key] = value;
+  }
+
+  @override
+  Future<void> delete(String key) async {
+    _values.remove(key);
+  }
+}
+
+/// 设备令牌与服务器地址都放系统安全存储，不写 SharedPreferences。
+class TokenStore {
+  TokenStore(this._storage);
+
+  static const _tokenKey = 'lifeos.device_token';
+  static const _serverKey = 'lifeos.server_url';
+  static const _labelKey = 'lifeos.device_label';
+  static const _platformKey = 'lifeos.platform';
+  static const _userKey = 'lifeos.user_profile';
+  static const _familyKey = 'lifeos.family_profile';
+
+  final SecureKeyValueStore _storage;
+
+  String? _token;
+  String? _serverUrl;
+  String? _label;
+  String? _platform;
+  String? _userJson;
+  String? _familyJson;
+
+  String? get cachedToken => _token;
+  String? get cachedServerUrl => _serverUrl;
+  String? get cachedLabel => _label;
+  String? get cachedPlatform => _platform;
+  String? get cachedUserJson => _userJson;
+  String? get cachedFamilyJson => _familyJson;
+
+  String? get cachedUserId {
+    final raw = _userJson;
+    if (raw == null || raw.isEmpty) return null;
+    try {
+      final value = jsonDecode(raw);
+      if (value is Map) {
+        final id = value['id']?.toString().trim();
+        if (id != null && id.isNotEmpty) return id;
+      }
+    } catch (_) {
+      // 旧缓存损坏时只用服务器地址和设备名做作用域。
+    }
+    return null;
+  }
+
+  /// 业务缓存必须带这个作用域，避免切换账号或服务器后串数据。
+  String get dataScope {
+    final server = _serverUrl?.trim().isNotEmpty == true
+        ? _serverUrl!.trim()
+        : 'local';
+    final user = cachedUserId ?? _label?.trim();
+    return '$server|${user == null || user.isEmpty ? 'anonymous' : user}';
+  }
+
+  /// 启动时读一次，之后请求同步取内存值。
+  Future<void> init() async {
+    _token = await _read(_tokenKey);
+    _serverUrl = await _read(_serverKey);
+    _label = await _read(_labelKey);
+    _platform = await _read(_platformKey);
+    _userJson = await _read(_userKey);
+    _familyJson = await _read(_familyKey);
+  }
+
+  Future<void> saveSession({
+    required String token,
+    required String serverUrl,
+    required String label,
+    required String platform,
+    String? userJson,
+    String? familyJson,
+  }) async {
+    final previous = _SessionSnapshot(
+      token: _token,
+      serverUrl: _serverUrl,
+      label: _label,
+      platform: _platform,
+      userJson: _userJson,
+      familyJson: _familyJson,
+    );
+    try {
+      await _storage.write(_tokenKey, token);
+      await _storage.write(_serverKey, serverUrl);
+      await _storage.write(_labelKey, label);
+      await _storage.write(_platformKey, platform);
+      await _replace(_userKey, userJson);
+      await _replace(_familyKey, familyJson);
+    } catch (error) {
+      await _restore(previous);
+      debugPrint('[token_store] 保存会话失败，已回滚内存状态: $error');
+      rethrow;
+    }
+    _apply(
+      previous.copyWith(
+        token: token,
+        serverUrl: serverUrl,
+        label: label,
+        platform: platform,
+        userJson: userJson,
+        familyJson: familyJson,
+      ),
+    );
+  }
+
+  Future<void> saveUserJson(String userJson, {String? familyJson}) async {
+    _userJson = userJson;
+    _familyJson = familyJson;
+    await _write(_userKey, userJson);
+    if (familyJson != null) {
+      await _write(_familyKey, familyJson);
+    }
+  }
+
+  Future<void> saveServerUrl(String url) async {
+    _serverUrl = url;
+    await _write(_serverKey, url);
+  }
+
+  Future<void> clearToken() async {
+    _token = null;
+    _label = null;
+    _platform = null;
+    _userJson = null;
+    _familyJson = null;
+    await _delete(_tokenKey);
+    await _delete(_labelKey);
+    await _delete(_platformKey);
+    await _delete(_userKey);
+    await _delete(_familyKey);
+  }
+
+  Future<String?> _read(String key) async {
+    try {
+      return await _storage.read(key);
+    } catch (error) {
+      debugPrint('[token_store] 读取 $key 失败: $error');
+      return null;
+    }
+  }
+
+  Future<void> _write(String key, String value) async {
+    try {
+      await _storage.write(key, value);
+    } catch (error) {
+      debugPrint('[token_store] 写入 $key 失败: $error');
+    }
+  }
+
+  Future<void> _delete(String key) async {
+    try {
+      await _storage.delete(key);
+    } catch (error) {
+      debugPrint('[token_store] 删除 $key 失败: $error');
+    }
+  }
+
+  Future<void> _replace(String key, String? value) {
+    return value == null ? _storage.delete(key) : _storage.write(key, value);
+  }
+
+  void _apply(_SessionSnapshot value) {
+    _token = value.token;
+    _serverUrl = value.serverUrl;
+    _label = value.label;
+    _platform = value.platform;
+    _userJson = value.userJson;
+    _familyJson = value.familyJson;
+  }
+
+  Future<void> _restore(_SessionSnapshot value) async {
+    _apply(value);
+    try {
+      await _replace(_tokenKey, value.token);
+      await _replace(_serverKey, value.serverUrl);
+      await _replace(_labelKey, value.label);
+      await _replace(_platformKey, value.platform);
+      await _replace(_userKey, value.userJson);
+      await _replace(_familyKey, value.familyJson);
+    } catch (error) {
+      debugPrint('[token_store] 回滚安全存储失败: $error');
+    }
+  }
+}
+
+@immutable
+class _SessionSnapshot {
+  const _SessionSnapshot({
+    required this.token,
+    required this.serverUrl,
+    required this.label,
+    required this.platform,
+    required this.userJson,
+    required this.familyJson,
+  });
+
+  final String? token;
+  final String? serverUrl;
+  final String? label;
+  final String? platform;
+  final String? userJson;
+  final String? familyJson;
+
+  _SessionSnapshot copyWith({
+    String? token,
+    String? serverUrl,
+    String? label,
+    String? platform,
+    String? userJson,
+    String? familyJson,
+  }) {
+    return _SessionSnapshot(
+      token: token,
+      serverUrl: serverUrl,
+      label: label,
+      platform: platform,
+      userJson: userJson,
+      familyJson: familyJson,
+    );
+  }
+}

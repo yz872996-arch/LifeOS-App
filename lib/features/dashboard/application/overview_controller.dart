@@ -1,0 +1,200 @@
+import 'dart:async';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../core/api/api_failure.dart';
+import '../../../core/auth/token_store.dart';
+import '../../../core/platform/app_startup_diagnostics.dart';
+import '../../../core/ui/format.dart';
+import '../../auth/application/session.dart';
+import 'day_override.dart';
+import '../data/dashboard_repository.dart';
+import '../domain/overview.dart';
+
+/// null 表示“今天”，非空表示正在看历史某天。
+final selectedDayProvider = NotifierProvider<SelectedDayController, DateTime?>(
+  SelectedDayController.new,
+);
+
+class SelectedDayController extends Notifier<DateTime?> {
+  @override
+  DateTime? build() {
+    ref.keepAlive();
+    return null;
+  }
+
+  void select(DateTime? day) => state = day;
+}
+
+final overviewProvider = AsyncNotifierProvider<OverviewController, Overview>(
+  OverviewController.new,
+);
+
+final overviewRefreshingProvider =
+    NotifierProvider<OverviewRefreshingController, bool>(
+      OverviewRefreshingController.new,
+    );
+
+/// 服务端数据叠加本地手动修正后的结果，页面统一读这个。
+final effectiveOverviewProvider = Provider<AsyncValue<Overview>>((ref) {
+  final async = ref.watch(overviewProvider);
+  final overrides = ref.watch(dayOverrideProvider);
+  return async.whenData((overview) {
+    return applyDayOverride(overview, overrides[fmtIsoDay(overview.date)]);
+  });
+});
+
+/// 首页微型趋势：近 7 天概览一次取回；失败时静默降级为“暂无趋势”。
+final overviewTrendProvider = FutureProvider.autoDispose<List<Overview>>((
+  ref,
+) async {
+  ref.watch(accountScopeProvider);
+  ref.watch(overviewProvider.select((value) => value.value));
+  final end = ref.watch(selectedDayProvider) ?? DateTime.now();
+  final repository = ref.read(dashboardRepositoryProvider);
+  try {
+    return await repository.overviewRange(end: end, days: 7);
+  } on ApiFailure catch (failure) {
+    if (failure.isUnauthorized) {
+      await ref.read(sessionProvider.notifier).handleUnauthorized();
+    }
+    rethrow;
+  }
+});
+
+class OverviewRefreshingController extends Notifier<bool> {
+  @override
+  bool build() => false;
+
+  void set(bool value) => state = value;
+}
+
+class OverviewController extends AsyncNotifier<Overview> {
+  int _generation = 0;
+
+  @override
+  FutureOr<Overview> build() {
+    _generation++;
+    final day = ref.watch(selectedDayProvider);
+    final generation = _generation;
+    final repository = ref.read(dashboardRepositoryProvider);
+    final immediate = repository.cachedOverviewNow(day: day);
+    if (immediate != null) {
+      AppStartupDiagnostics.markDataReady();
+      unawaited(_applyOutcome(_capture(_load(day, fresh: true)), generation));
+      return immediate;
+    }
+    return _loadFirst(day, generation);
+  }
+
+  Future<Overview> _loadFirst(DateTime? day, int generation) async {
+    // 网络先出发，磁盘缓存并行读；缓存若先到仍可抢在首帧展示。
+    final network = _capture(_load(day));
+    final cached = await ref
+        .read(dashboardRepositoryProvider)
+        .cachedOverview(day: day);
+    if (cached != null) {
+      if (ref.mounted && generation == _generation) {
+        AppStartupDiagnostics.markDataReady();
+        unawaited(_applyOutcome(network, generation));
+      }
+      return cached;
+    }
+    final outcome = await network;
+    final value = outcome.value;
+    if (value == null) {
+      Error.throwWithStackTrace(outcome.error!, outcome.stackTrace!);
+    }
+    AppStartupDiagnostics.markDataReady();
+    return value;
+  }
+
+  Future<_OverviewLoadOutcome> _capture(Future<Overview> future) async {
+    try {
+      return _OverviewLoadOutcome(value: await future);
+    } catch (error, stackTrace) {
+      return _OverviewLoadOutcome(error: error, stackTrace: stackTrace);
+    }
+  }
+
+  /// 有缓存时静默换新；失败只标记离线，不覆盖已展示数据。
+  Future<void> _applyOutcome(
+    Future<_OverviewLoadOutcome> pending,
+    int generation,
+  ) async {
+    final outcome = await pending;
+    if (!ref.mounted || generation != _generation) return;
+    final value = outcome.value;
+    if (value != null) {
+      state = AsyncData(value);
+      ref.read(sessionProvider.notifier).clearConnectivityNotice();
+      return;
+    }
+    final error = outcome.error;
+    if (error is ApiFailure) {
+      if (error.isUnauthorized) return;
+      ref.read(sessionProvider.notifier).setConnectivityNotice(error.message);
+    }
+  }
+
+  /// 手动刷新：成功返回 null，失败返回可以直接展示给用户的原因。
+  Future<String?> refresh() async {
+    final generation = ++_generation;
+    final day = ref.read(selectedDayProvider);
+    final refreshing = ref.read(overviewRefreshingProvider.notifier);
+    refreshing.set(true);
+    try {
+      final next = await _load(day, fresh: true);
+      if (!ref.mounted || generation != _generation) return null;
+      state = AsyncData(next);
+      AppStartupDiagnostics.markDataReady();
+      ref.read(sessionProvider.notifier).clearConnectivityNotice();
+      ref.invalidate(dailyBudgetProvider);
+      return null;
+    } on ApiFailure catch (failure, stackTrace) {
+      // 401 会清空会话并回到登录页，先给出明确原因。
+      if (failure.isUnauthorized) return '登录已失效，请重新登录';
+      if (!ref.mounted || generation != _generation) return null;
+      if (state.value == null) {
+        state = AsyncError(failure, stackTrace);
+      } else {
+        ref
+            .read(sessionProvider.notifier)
+            .setConnectivityNotice(failure.message);
+      }
+      return failure.message;
+    } catch (error, stackTrace) {
+      if (!ref.mounted || generation != _generation) return null;
+      if (state.value == null) {
+        state = AsyncError(error, stackTrace);
+      }
+      return '刷新失败，请稍后再试';
+    } finally {
+      if (ref.mounted) refreshing.set(false);
+    }
+  }
+
+  Future<Overview> _load(DateTime? day, {bool fresh = false}) async {
+    try {
+      final overview = await ref
+          .read(dashboardRepositoryProvider)
+          .overview(day: day, fresh: fresh);
+      // 新数据入库后，未锁定的手动修正自动让位。
+      unawaited(ref.read(dayOverrideProvider.notifier).reconcile(overview));
+      return overview;
+    } on ApiFailure catch (failure) {
+      if (failure.isUnauthorized) {
+        await ref.read(sessionProvider.notifier).handleUnauthorized();
+      }
+      rethrow;
+    }
+  }
+}
+
+class _OverviewLoadOutcome {
+  const _OverviewLoadOutcome({this.value, this.error, this.stackTrace});
+
+  final Overview? value;
+  final Object? error;
+  final StackTrace? stackTrace;
+}

@@ -1,0 +1,106 @@
+import 'package:dio/dio.dart';
+
+enum ApiFailureKind {
+  network,
+  timeout,
+  unauthorized,
+  forbidden,
+  notFound,
+  rateLimited,
+  server,
+  badResponse,
+  unknown,
+}
+
+/// 网络层错误统一映射成可展示的中文文案，界面不直接处理 DioException。
+class ApiFailure implements Exception {
+  const ApiFailure(this.kind, this.message, {this.statusCode});
+
+  final ApiFailureKind kind;
+  final String message;
+  final int? statusCode;
+
+  bool get isUnauthorized => kind == ApiFailureKind.unauthorized;
+
+  factory ApiFailure.fromDio(DioException error) {
+    switch (error.type) {
+      case DioExceptionType.connectionTimeout:
+      case DioExceptionType.sendTimeout:
+      case DioExceptionType.receiveTimeout:
+      case DioExceptionType.transformTimeout:
+        return const ApiFailure(ApiFailureKind.timeout, '连接超时，请检查服务器地址和网络');
+      case DioExceptionType.badCertificate:
+        return const ApiFailure(ApiFailureKind.network, '服务器证书无效，已停止连接');
+      case DioExceptionType.connectionError:
+        return const ApiFailure(ApiFailureKind.network, '连不上服务器，请检查地址或网络');
+      case DioExceptionType.cancel:
+        return const ApiFailure(ApiFailureKind.unknown, '请求已取消');
+      case DioExceptionType.badResponse:
+        return _fromStatus(error.response?.statusCode, error.response?.data);
+      case DioExceptionType.unknown:
+        return const ApiFailure(ApiFailureKind.network, '网络异常，请稍后再试');
+    }
+  }
+
+  static ApiFailure _fromStatus(int? status, dynamic data) {
+    final detail = _detailText(data);
+    switch (status) {
+      case 401:
+        return ApiFailure(
+          ApiFailureKind.unauthorized,
+          detail ?? '登录已失效，请重新配对',
+          statusCode: status,
+        );
+      case 403:
+        return ApiFailure(
+          ApiFailureKind.forbidden,
+          detail ?? '没有权限执行这个操作',
+          statusCode: status,
+        );
+      case 404:
+        return ApiFailure(
+          ApiFailureKind.notFound,
+          detail ?? '接口不存在，请确认服务器版本',
+          statusCode: status,
+        );
+      case 429:
+        return ApiFailure(
+          ApiFailureKind.rateLimited,
+          detail ?? '操作太频繁，请稍后再试',
+          statusCode: status,
+        );
+    }
+    if (status != null && status >= 500) {
+      return ApiFailure(
+        ApiFailureKind.server,
+        detail ?? '服务器暂时出错，请稍后再试',
+        statusCode: status,
+      );
+    }
+    return ApiFailure(
+      ApiFailureKind.badResponse,
+      detail ?? '请求失败，请检查输入后重试',
+      statusCode: status,
+    );
+  }
+
+  static String? _detailText(dynamic data) {
+    if (data is Map) {
+      final detail = data['detail'];
+      if (detail is String && detail.trim().isNotEmpty) return detail;
+      if (detail is List) {
+        final parts = detail
+            .whereType<Map>()
+            .map((item) => item['msg'])
+            .whereType<String>()
+            .where((msg) => msg.isNotEmpty)
+            .toList();
+        if (parts.isNotEmpty) return parts.join('；');
+      }
+    }
+    return null;
+  }
+
+  @override
+  String toString() => 'ApiFailure($kind, $message)';
+}

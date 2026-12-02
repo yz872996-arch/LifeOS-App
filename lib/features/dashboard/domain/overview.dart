@@ -1,0 +1,290 @@
+double? _asDouble(dynamic value) => value is num ? value.toDouble() : null;
+
+double _asDouble0(dynamic value) => _asDouble(value) ?? 0;
+
+int _asInt(dynamic value) => value is num ? value.round() : 0;
+
+DateTime? _parseDate(dynamic value) {
+  final parsed = DateTime.tryParse((value ?? '').toString().trim());
+  if (parsed == null) return null;
+  final local = parsed.isUtc ? parsed.toLocal() : parsed;
+  return DateTime(local.year, local.month, local.day);
+}
+
+DateTime _asDate(dynamic value, {DateTime? fallback}) {
+  final result = _parseDate(value) ?? fallback ?? DateTime.now();
+  return DateTime(result.year, result.month, result.day);
+}
+
+class Overview {
+  const Overview({
+    required this.date,
+    required this.isToday,
+    required this.previousDate,
+    required this.nextDate,
+    required this.energy,
+    required this.sleep,
+    required this.meals,
+    required this.waterMl,
+    required this.workouts,
+    required this.expenses,
+    required this.money,
+    required this.metrics,
+    this.hasRecentHrv24h = false,
+  });
+
+  final DateTime date;
+  final bool isToday;
+  final DateTime previousDate;
+  final DateTime nextDate;
+  final Energy energy;
+  final SleepSummary sleep;
+  final List<MealGroup> meals;
+  final int waterMl;
+  final List<Workout> workouts;
+  final List<Expense> expenses;
+  final MoneySummary money;
+  final List<Metric> metrics;
+  final bool hasRecentHrv24h;
+
+  bool get isEmpty =>
+      meals.isEmpty &&
+      workouts.isEmpty &&
+      expenses.isEmpty &&
+      metrics.isEmpty &&
+      energy.intake == 0 &&
+      waterMl == 0;
+
+  /// 趋势图里某天请求失败时的占位，避免整页报错。
+  factory Overview.empty(DateTime day) {
+    final date = DateTime(day.year, day.month, day.day);
+    return Overview(
+      date: date,
+      isToday: false,
+      previousDate: date.subtract(const Duration(days: 1)),
+      nextDate: date.add(const Duration(days: 1)),
+      energy: const Energy(
+        bmr: null,
+        tdee: null,
+        targetKcal: null,
+        intake: 0,
+        burned: 0,
+        remainingKcal: null,
+        spent: 0,
+        profileReady: false,
+      ),
+      sleep: const SleepSummary(hours: null, wakeTime: null),
+      meals: const [],
+      waterMl: 0,
+      workouts: const [],
+      expenses: const [],
+      money: const MoneySummary(spentToday: 0, spentMonth: 0),
+      metrics: const [],
+    );
+  }
+
+  factory Overview.fromJson(Map<String, dynamic> json) {
+    final energyJson = json['energy'] is Map
+        ? Map<String, dynamic>.from(json['energy'] as Map)
+        : <String, dynamic>{};
+    final sleepJson = json['sleep'] is Map
+        ? Map<String, dynamic>.from(json['sleep'] as Map)
+        : <String, dynamic>{};
+    final moneyJson = json['money'] is Map
+        ? Map<String, dynamic>.from(json['money'] as Map)
+        : <String, dynamic>{};
+
+    final date = _asDate(json['date']);
+    return Overview(
+      date: date,
+      isToday: json['is_today'] == true,
+      previousDate:
+          _parseDate(json['previous_date']) ??
+          date.subtract(const Duration(days: 1)),
+      nextDate:
+          _parseDate(json['next_date']) ?? date.add(const Duration(days: 1)),
+      energy: Energy(
+        bmr: _asDouble(energyJson['bmr']),
+        tdee: _asDouble(energyJson['tdee']),
+        targetKcal: _asDouble(energyJson['target_kcal']),
+        intake: _asDouble0(energyJson['intake']),
+        burned: _asDouble0(energyJson['burned']),
+        remainingKcal: _asDouble(energyJson['remaining_kcal']),
+        spent: _asDouble0(energyJson['spent']),
+        profileReady: energyJson['profile_ready'] == true,
+        burnTargetKcal: _asDouble(energyJson['burn_target_kcal']),
+        waterTargetMl: _asDouble(energyJson['water_target_ml']),
+      ),
+      sleep: SleepSummary(
+        hours: _asDouble(sleepJson['hours']),
+        wakeTime: sleepJson['wake_time']?.toString(),
+      ),
+      meals: (json['meals'] is List ? json['meals'] as List : const [])
+          .whereType<Map>()
+          .map((item) => MealGroup.fromJson(Map<String, dynamic>.from(item)))
+          .toList(growable: false),
+      waterMl: _asInt(json['water_ml']),
+      workouts: (json['workouts'] is List ? json['workouts'] as List : const [])
+          .whereType<Map>()
+          .map((item) => Workout.fromJson(Map<String, dynamic>.from(item)))
+          .toList(growable: false),
+      expenses: (json['expenses'] is List ? json['expenses'] as List : const [])
+          .whereType<Map>()
+          .map((item) => Expense.fromJson(Map<String, dynamic>.from(item)))
+          .toList(growable: false),
+      money: MoneySummary(
+        spentToday: _asDouble0(moneyJson['spent_today']),
+        spentMonth: _asDouble0(moneyJson['spent_month']),
+        dailyLimit: _asDouble(moneyJson['daily_limit']),
+      ),
+      metrics: (json['metrics'] is List ? json['metrics'] as List : const [])
+          .whereType<Map>()
+          .map((item) => Metric.fromJson(Map<String, dynamic>.from(item)))
+          .toList(growable: false),
+      hasRecentHrv24h: json['has_recent_hrv_24h'] == true,
+    );
+  }
+}
+
+class Energy {
+  const Energy({
+    required this.bmr,
+    required this.tdee,
+    required this.targetKcal,
+    required this.intake,
+    required this.burned,
+    required this.remainingKcal,
+    required this.spent,
+    required this.profileReady,
+    this.burnTargetKcal,
+    this.waterTargetMl,
+  });
+
+  final double? bmr;
+  final double? tdee;
+  final double? targetKcal;
+  final double intake;
+  final double burned;
+  final double? remainingKcal;
+  final double spent;
+  final bool profileReady;
+  final double? burnTargetKcal;
+  final double? waterTargetMl;
+}
+
+class SleepSummary {
+  const SleepSummary({required this.hours, required this.wakeTime});
+
+  final double? hours;
+  final String? wakeTime;
+}
+
+class MealItem {
+  const MealItem({required this.content, required this.kcal});
+
+  final String content;
+  final double kcal;
+
+  factory MealItem.fromJson(Map<String, dynamic> json) => MealItem(
+    content: (json['content'] ?? '').toString(),
+    kcal: _asDouble0(json['kcal']),
+  );
+}
+
+class MealGroup {
+  const MealGroup({
+    required this.key,
+    required this.label,
+    required this.kcal,
+    required this.items,
+  });
+
+  final String key;
+  final String label;
+  final double kcal;
+  final List<MealItem> items;
+
+  factory MealGroup.fromJson(Map<String, dynamic> json) => MealGroup(
+    key: (json['key'] ?? '').toString(),
+    label: (json['label'] ?? '').toString(),
+    kcal: _asDouble0(json['kcal']),
+    items: (json['items'] is List ? json['items'] as List : const [])
+        .whereType<Map>()
+        .map((item) => MealItem.fromJson(Map<String, dynamic>.from(item)))
+        .toList(growable: false),
+  );
+}
+
+class Workout {
+  const Workout({
+    required this.name,
+    required this.minutes,
+    required this.kcal,
+  });
+
+  final String name;
+  final double? minutes;
+  final double? kcal;
+
+  factory Workout.fromJson(Map<String, dynamic> json) => Workout(
+    name: (json['name'] ?? '运动').toString(),
+    minutes: _asDouble(json['minutes']),
+    kcal: _asDouble(json['kcal']),
+  );
+}
+
+class Expense {
+  const Expense({
+    required this.item,
+    required this.amount,
+    required this.category,
+    required this.paid,
+  });
+
+  final String item;
+  final double amount;
+  final String category;
+  final bool paid;
+
+  factory Expense.fromJson(Map<String, dynamic> json) => Expense(
+    item: (json['item'] ?? '支出').toString(),
+    amount: _asDouble0(json['amount']),
+    category: (json['category'] ?? '').toString(),
+    paid: json['paid'] != false,
+  );
+}
+
+class MoneySummary {
+  const MoneySummary({
+    required this.spentToday,
+    required this.spentMonth,
+    this.dailyLimit,
+  });
+
+  final double spentToday;
+  final double spentMonth;
+
+  /// 每日支出限额；后端未设置时为 null。
+  final double? dailyLimit;
+}
+
+class Metric {
+  const Metric({
+    required this.key,
+    required this.label,
+    required this.value,
+    required this.unit,
+  });
+
+  final String key;
+  final String label;
+  final double? value;
+  final String unit;
+
+  factory Metric.fromJson(Map<String, dynamic> json) => Metric(
+    key: (json['key'] ?? '').toString(),
+    label: (json['label'] ?? json['key'] ?? '').toString(),
+    value: _asDouble(json['value']),
+    unit: (json['unit'] ?? '').toString(),
+  );
+}
