@@ -7,9 +7,9 @@ on:
 
 jobs:
   build:
-    # The macOS ARM64 hosted-runner pool is currently cancelling queued jobs;
-    # macos-14 resolves to the Intel image for private repositories.
-    runs-on: macos-14
+    # This private repo is not entitled to the ARM64 macOS runner pool that
+    # macos-latest now points at, so pin the explicit Intel image.
+    runs-on: macos-15-intel
     timeout-minutes: 40
 
     steps:
