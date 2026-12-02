@@ -426,35 +426,16 @@ class _DashboardBody extends StatelessWidget {
           const SizedBox(height: AppSpacing.md),
           const _EmptyHint(),
         ],
-        const SizedBox(height: AppSpacing.md),
+        const SizedBox(height: AppSpacing.sm),
         ScrollReveal(
           order: 1,
-          child: TodayEnergyHero(
-            overview: overview,
-            onOpenBurned: () => openMetricDetail(
-              context,
-              MetricKind.burned,
-              day: overview.date,
-            ),
-            onOpenIntake: () => openMetricDetail(
-              context,
-              MetricKind.intake,
-              day: overview.date,
-            ),
-            onOpenWater: () =>
-                openMetricDetail(context, MetricKind.water, day: overview.date),
-          ),
-        ),
-        const SizedBox(height: AppSpacing.md),
-        ScrollReveal(
-          order: 2,
           child: MetricGrid(overview: overview, trends: trends),
         ),
         const SizedBox(height: AppSpacing.lg),
-        ScrollReveal(order: 3, child: _MealsSection(meals: overview.meals)),
+        ScrollReveal(order: 2, child: _MealsSection(meals: overview.meals)),
         const SizedBox(height: AppSpacing.lg),
         ScrollReveal(
-          order: 4,
+          order: 3,
           child: _WorkoutsSection(workouts: overview.workouts),
         ),
         if (overview.metrics.isNotEmpty) ...[
@@ -517,28 +498,6 @@ class _DashboardBody extends StatelessWidget {
                 children: [
                   ScrollReveal(
                     order: 1,
-                    child: TodayEnergyHero(
-                      overview: overview,
-                      onOpenBurned: () => openMetricDetail(
-                        context,
-                        MetricKind.burned,
-                        day: overview.date,
-                      ),
-                      onOpenIntake: () => openMetricDetail(
-                        context,
-                        MetricKind.intake,
-                        day: overview.date,
-                      ),
-                      onOpenWater: () => openMetricDetail(
-                        context,
-                        MetricKind.water,
-                        day: overview.date,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: AppSpacing.md),
-                  ScrollReveal(
-                    order: 2,
                     child: MetricGrid(overview: overview, trends: trends),
                   ),
                   const SizedBox(height: AppSpacing.lg),

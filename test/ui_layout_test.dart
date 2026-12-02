@@ -250,6 +250,7 @@ void main() {
       expect(find.text('总览'), findsWidgets);
       expect(find.text('概览'), findsOneWidget);
       expect(find.text(fmtDayHeader(_today)), findsOneWidget);
+      expect(find.text('Today'), findsNothing);
       expect(find.text('饮食'), findsOneWidget);
       expect(find.text('账本'), findsNothing);
       expect(tester.takeException(), isNull);

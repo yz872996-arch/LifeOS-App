@@ -76,11 +76,11 @@ class AppFrame extends ConsumerWidget {
   /// Top space a page reserves so its first item starts below the floating
   /// bar, while scrolled content still passes underneath it.
   static double topInset(BuildContext context) =>
-      MediaQuery.paddingOf(context).top + topBarHeight + AppSpacing.sm;
+      MediaQuery.viewPaddingOf(context).top + topBarHeight + AppSpacing.sm;
 
   /// Bottom space for the dock, so content can scroll under it.
   static double bottomInset(BuildContext context) =>
-      MediaQuery.paddingOf(context).bottom + 10 + 64 + AppSpacing.md;
+      MediaQuery.viewPaddingOf(context).bottom + 10 + 64 + AppSpacing.md;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {

@@ -252,6 +252,24 @@ extension AppThemeX on BuildContext {
 class AppTheme {
   const AppTheme._();
 
+  static List<Shadow> _textShadows(
+    Brightness brightness, {
+    bool strong = false,
+  }) {
+    final dark = brightness == Brightness.dark;
+    return [
+      Shadow(
+        color: Colors.black.withValues(
+          alpha: dark
+              ? (strong ? 0.38 : 0.24)
+              : (strong ? 0.12 : 0.07),
+        ),
+        blurRadius: strong ? 9 : 6,
+        offset: const Offset(0, 1),
+      ),
+    ];
+  }
+
   static ThemeData light({Color? glassTint}) => _build(
     glassTint == null
         ? AppTokens.light
@@ -330,6 +348,7 @@ class AppTheme {
             fontWeight: FontWeight.w700,
             color: t.text,
             letterSpacing: 0,
+            shadows: _textShadows(brightness, strong: true),
           ),
           titleLarge: TextStyle(
             fontSize: 20,
@@ -337,6 +356,7 @@ class AppTheme {
             fontWeight: FontWeight.w600,
             color: t.text,
             letterSpacing: 0,
+            shadows: _textShadows(brightness, strong: true),
           ),
           titleMedium: TextStyle(
             fontSize: 15,
@@ -344,29 +364,34 @@ class AppTheme {
             fontWeight: FontWeight.w600,
             color: t.text,
             letterSpacing: 0,
+            shadows: _textShadows(brightness),
           ),
           bodyLarge: TextStyle(
             fontSize: 15,
             height: 1.5,
             color: t.text,
             letterSpacing: 0,
+            shadows: _textShadows(brightness),
           ),
           bodyMedium: TextStyle(
             fontSize: 14,
             height: 1.5,
             color: t.text,
             letterSpacing: 0,
+            shadows: _textShadows(brightness),
           ),
           bodySmall: TextStyle(
             fontSize: 12.5,
             height: 1.45,
             color: t.textMuted,
             letterSpacing: 0,
+            shadows: _textShadows(brightness),
           ),
           labelLarge: TextStyle(
             fontSize: 14.5,
             fontWeight: FontWeight.w600,
             letterSpacing: 0,
+            shadows: _textShadows(brightness),
           ),
         );
 

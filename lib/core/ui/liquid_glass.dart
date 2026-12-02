@@ -1,3 +1,5 @@
+import 'dart:ui' as ui;
+
 import 'package:material_ui/material_ui.dart';
 import 'package:liquid_glass_easy/liquid_glass_easy.dart';
 
@@ -14,7 +16,7 @@ class LiquidGlass extends StatelessWidget {
     this.padding,
     this.borderRadius = const BorderRadius.all(Radius.circular(AppRadius.xl)),
     this.strong = false,
-    this.blur = 1.4,
+    this.blur = 0.9,
     this.tint,
     this.showShadow = true,
   });
@@ -192,6 +194,7 @@ class ContentSurface extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = context.tokens;
     final light = Theme.of(context).brightness == Brightness.light;
+    final highContrast = MediaQuery.highContrastOf(context);
     final surface = Container(
       padding: padding,
       decoration: BoxDecoration(
@@ -217,24 +220,41 @@ class ContentSurface extends StatelessWidget {
               ? t.accent.withValues(alpha: 0.26)
               : t.glassStroke.withValues(alpha: 0.74),
         ),
-        boxShadow: [
-          BoxShadow(
-            color: t.shadow.withValues(alpha: light ? 0.6 : 0.5),
-            blurRadius: 24,
-            offset: const Offset(0, 9),
-          ),
-        ],
       ),
       child: child,
     );
-    if (onTap == null) return surface;
+    final glass = highContrast
+        ? surface
+        : ClipRRect(
+            borderRadius: borderRadius,
+            child: BackdropFilter(
+              // 低强度模糊保留背景层次，同时避免大面积 BackdropFilter
+              // 在高刷手机上拖慢滚动。
+              filter: ui.ImageFilter.blur(sigmaX: 4.5, sigmaY: 4.5),
+              child: surface,
+            ),
+          );
+    final shadowed = DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: borderRadius,
+        boxShadow: [
+          BoxShadow(
+            color: t.shadow.withValues(alpha: light ? 0.6 : 0.5),
+            blurRadius: 18,
+            offset: const Offset(0, 7),
+          ),
+        ],
+      ),
+      child: glass,
+    );
+    if (onTap == null) return shadowed;
     return SpringPressable(
       onTap: onTap,
       borderRadius: borderRadius,
       pressedScale: 0.985,
       hoverScale: 1.003,
       hoverColor: t.accent.withValues(alpha: 0.035),
-      child: surface,
+      child: shadowed,
     );
   }
 }
