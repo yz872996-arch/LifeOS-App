@@ -16,7 +16,7 @@ import '../../auth/data/auth_repository.dart';
 import '../data/dashboard_repository.dart';
 import '../domain/overview.dart';
 
-enum MetricKind { intake, burned, sleep, water, spend }
+enum MetricKind { intake, burned, sleep, water, spend, steps, restingHr, hrv, weight }
 
 extension MetricKindX on MetricKind {
   String get label => switch (this) {
@@ -25,6 +25,10 @@ extension MetricKindX on MetricKind {
     MetricKind.sleep => '睡眠',
     MetricKind.water => '饮水',
     MetricKind.spend => '支出',
+    MetricKind.steps => '步数',
+    MetricKind.restingHr => '静息心率',
+    MetricKind.hrv => 'HRV',
+    MetricKind.weight => '体重',
   };
 
   String get unit => switch (this) {
@@ -32,6 +36,10 @@ extension MetricKindX on MetricKind {
     MetricKind.sleep => '小时',
     MetricKind.water => 'ml',
     MetricKind.spend => '元',
+    MetricKind.steps => '步',
+    MetricKind.restingHr => 'bpm',
+    MetricKind.hrv => 'ms',
+    MetricKind.weight => 'kg',
   };
 
   String get metricKey => switch (this) {
@@ -40,6 +48,10 @@ extension MetricKindX on MetricKind {
     MetricKind.sleep => 'sleep',
     MetricKind.water => 'water',
     MetricKind.spend => 'spend',
+    MetricKind.steps => 'steps',
+    MetricKind.restingHr => 'resting_hr',
+    MetricKind.hrv => 'hrv',
+    MetricKind.weight => 'weight_kg',
   };
 
   IconData get icon => switch (this) {
@@ -48,6 +60,10 @@ extension MetricKindX on MetricKind {
     MetricKind.sleep => Icons.bedtime_rounded,
     MetricKind.water => Icons.water_drop_rounded,
     MetricKind.spend => Icons.payments_rounded,
+    MetricKind.steps => Icons.directions_walk_rounded,
+    MetricKind.restingHr => Icons.favorite_rounded,
+    MetricKind.hrv => Icons.monitor_heart_rounded,
+    MetricKind.weight => Icons.monitor_weight_rounded,
   };
 
   Color color(AppTokens t) => switch (this) {
@@ -56,6 +72,10 @@ extension MetricKindX on MetricKind {
     MetricKind.sleep => t.info,
     MetricKind.water => t.info,
     MetricKind.spend => t.text,
+    MetricKind.steps => t.accent,
+    MetricKind.restingHr => t.info,
+    MetricKind.hrv => t.amber,
+    MetricKind.weight => t.text,
   };
 
   double valueOf(Overview overview) => switch (this) {
@@ -64,14 +84,29 @@ extension MetricKindX on MetricKind {
     MetricKind.sleep => overview.sleep.hours ?? 0,
     MetricKind.water => overview.waterMl.toDouble(),
     MetricKind.spend => overview.money.spentToday,
+    MetricKind.steps => _overviewMetric(overview, 'steps'),
+    MetricKind.restingHr => _overviewMetric(overview, 'resting_hr'),
+    MetricKind.hrv => _overviewMetric(overview, 'hrv'),
+    MetricKind.weight => _overviewMetric(overview, 'weight_kg'),
   };
 
   String format(double value) => switch (this) {
     MetricKind.sleep => '${fmtNumber(value, fraction: 1)} $unit',
     MetricKind.spend => '¥${fmtMoney(value)}',
     MetricKind.water => '${fmtNumber(value)} $unit',
+    MetricKind.steps => '${fmtNumber(value)} $unit',
+    MetricKind.weight => '${fmtNumber(value, fraction: 1)} $unit',
+    MetricKind.restingHr || MetricKind.hrv =>
+      '${fmtNumber(value, fraction: 1)} $unit',
     _ => '${fmtNumber(value)} $unit',
   };
+}
+
+double _overviewMetric(Overview overview, String key) {
+  for (final metric in overview.metrics) {
+    if (metric.key == key) return metric.value ?? 0;
+  }
+  return 0;
 }
 
 class MetricPoint {

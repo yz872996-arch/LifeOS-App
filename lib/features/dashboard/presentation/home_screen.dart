@@ -263,7 +263,7 @@ class _OverviewBody extends ConsumerWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              TodayEnergyHero(
+              EnergySummaryCard(
                 overview: overview,
                 locked: locked,
                 onLongPress: () => _openDayEditor(context, ref, overview),

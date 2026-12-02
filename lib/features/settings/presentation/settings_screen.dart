@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../app/app_frame.dart';
 import '../../../core/api/api_failure.dart';
+import '../../../core/app_info.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/ui/format.dart';
 import '../../../core/ui/liquid_glass.dart';
@@ -23,6 +24,7 @@ class SettingsScreen extends ConsumerWidget {
     final session = ref.watch(sessionProvider).value;
     final user = session?.user;
     final themePreference = ref.watch(themeSettingsProvider);
+    final t = context.tokens;
 
     return LifeScrollSmoother(
       child: ListView(
@@ -146,6 +148,16 @@ class SettingsScreen extends ConsumerWidget {
                             onTap: () => _confirmSignOut(context, ref),
                           ),
                         ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: AppSpacing.lg),
+                  Center(
+                    child: Text(
+                      'LifeOS $kAppVersion · 构建 $kBuildSha',
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: t.textMuted,
+                        fontSize: 11,
                       ),
                     ),
                   ),

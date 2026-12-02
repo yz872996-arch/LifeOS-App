@@ -137,7 +137,7 @@ class PerformanceSettings extends ConsumerWidget {
               label: Text('雨景'),
               icon: Icon(Icons.water_drop_rounded, size: 16),
             ),
-            if (settings.hasCustomImage)
+            if (settings.hasCustomImage || settings.hasCustomVideo)
               ButtonSegment(
                 value: BackdropSource.custom,
                 label: const Text('我的'),
@@ -145,7 +145,9 @@ class PerformanceSettings extends ConsumerWidget {
               ),
           ],
           selected: {
-            settings.source == BackdropSource.custom && !settings.hasCustomImage
+            settings.source == BackdropSource.custom &&
+                    !settings.hasCustomImage &&
+                    !settings.hasCustomVideo
                 ? BackdropSource.primary
                 : settings.source,
           },
@@ -158,6 +160,14 @@ class PerformanceSettings extends ConsumerWidget {
           onPick: () =>
               _pickBackdrop(context, controller, settings.customImagePath),
           onClear: () => _clearBackdrop(controller, settings.customImagePath),
+        ),
+        const SizedBox(height: AppSpacing.xs),
+        _CustomVideoTile(
+          settings: settings,
+          onPick: () =>
+              _pickBackdropVideo(context, controller, settings.customVideoPath),
+          onClear: () =>
+              _clearBackdropVideo(controller, settings.customVideoPath),
         ),
         const Divider(height: AppSpacing.lg),
         Row(
@@ -251,6 +261,67 @@ class PerformanceSettings extends ConsumerWidget {
       }
     }
   }
+
+  Future<void> _pickBackdropVideo(
+    BuildContext context,
+    BackdropSettingsController controller,
+    String? previous,
+  ) async {
+    try {
+      final picked = await ImagePicker().pickVideo(source: ImageSource.gallery);
+      if (picked == null) return;
+      final source = File(picked.path);
+      final size = await source.length();
+      if (size > 200 * 1024 * 1024) {
+        if (!context.mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('视频超过 200MB，请换一个更短的片段')),
+        );
+        return;
+      }
+      final dir = await getApplicationSupportDirectory();
+      final target = File(
+        p.join(
+          dir.path,
+          'backdrop_video_${DateTime.now().millisecondsSinceEpoch}'
+          '${p.extension(picked.path).toLowerCase()}',
+        ),
+      );
+      await target.parent.create(recursive: true);
+      await source.copy(target.path);
+      controller.setCustomVideo(target.path);
+      if (previous != null && previous != target.path) {
+        final old = File(previous);
+        if (old.existsSync()) {
+          try {
+            await old.delete();
+          } catch (_) {
+            // 旧文件被占用时留给系统清理。
+          }
+        }
+      }
+    } catch (error) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('选择视频失败：$error')));
+    }
+  }
+
+  Future<void> _clearBackdropVideo(
+    BackdropSettingsController controller,
+    String? previous,
+  ) async {
+    controller.clearCustomVideo();
+    if (previous == null) return;
+    final old = File(previous);
+    if (old.existsSync()) {
+      try {
+        await old.delete();
+      } catch (_) {
+        // 忽略清理失败。
+      }
+    }
+  }
 }
 
 class _CustomBackdropTile extends StatelessWidget {
@@ -320,6 +391,71 @@ class _CustomBackdropTile extends StatelessWidget {
     return ColoredBox(
       color: t.surfaceAlt,
       child: Icon(Icons.image_outlined, size: 20, color: t.textMuted),
+    );
+  }
+}
+
+class _CustomVideoTile extends StatelessWidget {
+  const _CustomVideoTile({
+    required this.settings,
+    required this.onPick,
+    required this.onClear,
+  });
+
+  final BackdropSettings settings;
+  final VoidCallback onPick;
+  final VoidCallback onClear;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    final path = settings.customVideoPath;
+    final file = path == null ? null : File(path);
+    final exists = file != null && file.existsSync();
+    return Row(
+      children: [
+        ClipRRect(
+          borderRadius: BorderRadius.circular(AppRadius.sm),
+          child: SizedBox.square(
+            dimension: 46,
+            child: ColoredBox(
+              color: t.surfaceAlt,
+              child: Icon(
+                Icons.movie_creation_outlined,
+                size: 20,
+                color: exists ? t.accent : t.textMuted,
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(width: AppSpacing.sm),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                '动态背景',
+                style: Theme.of(context).textTheme.bodyMedium
+                    ?.copyWith(fontWeight: FontWeight.w600),
+              ),
+              Text(
+                exists ? '使用相册中的视频' : '从相册选择一个视频',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(context).textTheme.bodySmall
+                    ?.copyWith(color: t.textMuted),
+              ),
+            ],
+          ),
+        ),
+        if (exists)
+          IconButton(
+            tooltip: '清除动态背景',
+            onPressed: onClear,
+            icon: const Icon(Icons.close_rounded, size: 18),
+          ),
+        TextButton(onPressed: onPick, child: Text(exists ? '更换' : '选择')),
+      ],
     );
   }
 }

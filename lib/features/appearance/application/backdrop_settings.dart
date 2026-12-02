@@ -45,6 +45,7 @@ class BackdropSettings {
     this.speed = 1,
     this.source = BackdropSource.primary,
     this.customImagePath,
+    this.customVideoPath,
     this.glassTint = GlassTint.none,
   });
 
@@ -61,10 +62,14 @@ class BackdropSettings {
 
   /// 用户从相册挑的自定义背景，拷贝到应用目录后的绝对路径。
   final String? customImagePath;
+  final String? customVideoPath;
   final GlassTint glassTint;
 
   bool get hasCustomImage =>
       customImagePath != null && customImagePath!.trim().isNotEmpty;
+
+  bool get hasCustomVideo =>
+      customVideoPath != null && customVideoPath!.trim().isNotEmpty;
 
   /// 界面上的「透明度」：越高越透。
   double get transparency => 1 - opacity;
@@ -78,6 +83,8 @@ class BackdropSettings {
     BackdropSource? source,
     String? customImagePath,
     bool clearCustomImage = false,
+    String? customVideoPath,
+    bool clearCustomVideo = false,
     GlassTint? glassTint,
   }) {
     return BackdropSettings(
@@ -90,6 +97,9 @@ class BackdropSettings {
       customImagePath: clearCustomImage
           ? null
           : (customImagePath ?? this.customImagePath),
+      customVideoPath: clearCustomVideo
+          ? null
+          : (customVideoPath ?? this.customVideoPath),
       glassTint: glassTint ?? this.glassTint,
     );
   }
@@ -121,6 +131,7 @@ class BackdropSettingsController extends Notifier<BackdropSettings> {
   static const _kSpeed = 'backdrop.speed';
   static const _kSource = 'backdrop.source';
   static const _kCustomImage = 'backdrop.custom_image';
+  static const _kCustomVideo = 'backdrop.custom_video';
   static const _kTint = 'backdrop.glass_tint';
 
   String _keyFor(String key, String scope) =>
@@ -149,6 +160,7 @@ class BackdropSettingsController extends Notifier<BackdropSettings> {
       speed: (scoped<double>(_kSpeed) ?? 1).clamp(0.5, 1.5),
       source: _parseSource(scoped<String>(_kSource)),
       customImagePath: scoped<String>(_kCustomImage),
+      customVideoPath: scoped<String>(_kCustomVideo),
       glassTint: _parseTint(scoped<String>(_kTint)),
     );
   }
@@ -186,11 +198,25 @@ class BackdropSettingsController extends Notifier<BackdropSettings> {
 
   void setCustomImage(String path) {
     _dirty = true;
-    _save(
-      state.copyWith(customImagePath: path, source: BackdropSource.custom),
-      _kCustomImage,
-      path,
+    state = state.copyWith(
+      customImagePath: path,
+      clearCustomVideo: true,
+      source: BackdropSource.custom,
     );
+    _write(_kCustomImage, path);
+    _remove(_kCustomVideo);
+    _write(_kSource, BackdropSource.custom.name);
+  }
+
+  void setCustomVideo(String path) {
+    _dirty = true;
+    state = state.copyWith(
+      customVideoPath: path,
+      clearCustomImage: true,
+      source: BackdropSource.custom,
+    );
+    _write(_kCustomVideo, path);
+    _remove(_kCustomImage);
     _write(_kSource, BackdropSource.custom.name);
   }
 
@@ -198,10 +224,22 @@ class BackdropSettingsController extends Notifier<BackdropSettings> {
     _dirty = true;
     state = state.copyWith(
       clearCustomImage: true,
+      clearCustomVideo: true,
       source: BackdropSource.primary,
     );
     _remove(_kCustomImage);
+    _remove(_kCustomVideo);
     _write(_kSource, BackdropSource.primary.name);
+  }
+
+  void clearCustomVideo() {
+    _dirty = true;
+    final fallback = state.hasCustomImage
+        ? BackdropSource.custom
+        : BackdropSource.primary;
+    state = state.copyWith(clearCustomVideo: true, source: fallback);
+    _remove(_kCustomVideo);
+    _write(_kSource, fallback.name);
   }
 
   void setGlassTint(GlassTint value) =>
@@ -246,6 +284,7 @@ class BackdropSettingsController extends Notifier<BackdropSettings> {
       _kSpeed,
       _kSource,
       _kCustomImage,
+      _kCustomVideo,
       _kTint,
     ];
     for (final key in keys) {
@@ -263,6 +302,7 @@ class BackdropSettingsController extends Notifier<BackdropSettings> {
       _kSpeed,
       _kSource,
       _kCustomImage,
+      _kCustomVideo,
       _kTint,
     ];
     for (final key in keys) {

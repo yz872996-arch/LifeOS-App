@@ -205,12 +205,12 @@ class ContentSurface extends StatelessWidget {
                 end: Alignment.bottomRight,
                 colors: light
                     ? [
-                        t.surface.withValues(alpha: 0.78),
-                        t.surface.withValues(alpha: 0.58),
+                        t.surface.withValues(alpha: 0.26),
+                        t.surface.withValues(alpha: 0.15),
                       ]
                     : [
-                        t.surface.withValues(alpha: 0.86),
-                        t.surface.withValues(alpha: 0.7),
+                        t.surface.withValues(alpha: 0.32),
+                        t.surface.withValues(alpha: 0.19),
                       ],
               )
             : null,
@@ -218,7 +218,7 @@ class ContentSurface extends StatelessWidget {
         border: Border.all(
           color: highlight
               ? t.accent.withValues(alpha: 0.26)
-              : t.glassStroke.withValues(alpha: 0.74),
+              : t.glassStroke.withValues(alpha: 0.4),
         ),
       ),
       child: child,

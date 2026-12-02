@@ -56,10 +56,17 @@ class AmbientBackdrop extends ConsumerWidget {
     final customPath = settings.customImagePath;
     final customFile = customPath == null ? null : File(customPath);
     final hasCustom = customFile != null && customFile.existsSync();
+    final customVideoPath = settings.customVideoPath;
+    final customVideoFile = customVideoPath == null
+        ? null
+        : File(customVideoPath);
+    final hasCustomVideo =
+        customVideoFile != null && customVideoFile.existsSync();
     final videoEnabled =
         allowVideo &&
         settings.enabled &&
         !hasCustom &&
+        !hasCustomVideo &&
         !reducedMotion &&
         !_isWidgetTest &&
         !kIsWeb;
@@ -85,6 +92,12 @@ class AmbientBackdrop extends ConsumerWidget {
                         alignment: Alignment.center,
                         filterQuality: FilterQuality.medium,
                         excludeFromSemantics: true,
+                      )
+                    : hasCustomVideo
+                    ? _CustomVideoLayer(
+                        path: customVideoFile.path,
+                        speed: settings.speed,
+                        enabled: allowVideo && settings.enabled && !reducedMotion,
                       )
                     : _RainGardenLayer(
                         enabled: videoEnabled,
@@ -553,6 +566,135 @@ class _PhoneVideoLayerState extends State<_PhoneVideoLayer> {
             ),
           ),
       ],
+    );
+  }
+}
+
+/// 用户从相册选择的视频背景，走平台播放器，循环静音播放。
+class _CustomVideoLayer extends StatefulWidget {
+  const _CustomVideoLayer({
+    required this.path,
+    required this.speed,
+    required this.enabled,
+  });
+
+  final String path;
+  final double speed;
+  final bool enabled;
+
+  @override
+  State<_CustomVideoLayer> createState() => _CustomVideoLayerState();
+}
+
+class _CustomVideoLayerState extends State<_CustomVideoLayer>
+    with WidgetsBindingObserver {
+  VideoPlayerController? _controller;
+  bool _ready = false;
+  int _generation = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    if (widget.enabled) _init();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    switch (state) {
+      case AppLifecycleState.paused:
+      case AppLifecycleState.inactive:
+      case AppLifecycleState.detached:
+      case AppLifecycleState.hidden:
+        _controller?.pause();
+        return;
+      case AppLifecycleState.resumed:
+        if (widget.enabled) _controller?.play();
+        return;
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant _CustomVideoLayer oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.path != oldWidget.path) {
+      _disposeController();
+      if (widget.enabled) _init();
+      return;
+    }
+    if (widget.speed != oldWidget.speed) {
+      _controller?.setPlaybackSpeed(widget.speed);
+    }
+    if (widget.enabled != oldWidget.enabled) {
+      if (widget.enabled) {
+        final controller = _controller;
+        if (controller == null) {
+          _init();
+        } else {
+          controller.play();
+        }
+      } else {
+        _controller?.pause();
+      }
+    }
+  }
+
+  Future<void> _init() async {
+    final generation = ++_generation;
+    final controller = VideoPlayerController.file(File(widget.path));
+    _controller = controller;
+    try {
+      await controller.initialize();
+      if (generation != _generation) {
+        await controller.dispose();
+        return;
+      }
+      await controller.setLooping(true);
+      await controller.setVolume(0);
+      await controller.setPlaybackSpeed(widget.speed);
+      if (widget.enabled) await controller.play();
+      if (mounted && generation == _generation) {
+        setState(() => _ready = true);
+      }
+    } catch (error) {
+      debugPrint('Custom backdrop video unavailable: $error');
+      if (mounted && generation == _generation) {
+        setState(() => _ready = false);
+      }
+    }
+  }
+
+  void _disposeController() {
+    _generation++;
+    final controller = _controller;
+    _controller = null;
+    _ready = false;
+    controller?.dispose();
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _controller?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final controller = _controller;
+    final size = controller?.value.size;
+    final hasVideo =
+        _ready && controller != null && size != null && size.width > 0;
+    if (!hasVideo) return const SizedBox.expand();
+    return FittedBox(
+      fit: BoxFit.cover,
+      clipBehavior: Clip.hardEdge,
+      child: SizedBox(
+        width: size.width,
+        height: size.height,
+        child: VideoPlayer(controller),
+      ),
     );
   }
 }

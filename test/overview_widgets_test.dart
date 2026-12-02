@@ -54,11 +54,11 @@ void main() {
   setUpAll(() => initializeDateFormatting('zh_CN'));
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
-  testWidgets('Today 主视觉展示运动圆环与两项目标', (tester) async {
-    await tester.pumpWidget(_host(TodayEnergyHero(overview: _overview())));
+  testWidgets('紧凑能量卡展示运动圆环与两项目标', (tester) async {
+    await tester.pumpWidget(_host(EnergySummaryCard(overview: _overview())));
     await tester.pump(const Duration(milliseconds: 700));
 
-    expect(find.text('Today'), findsOneWidget);
+    expect(find.text('Today'), findsNothing);
     expect(find.text('今日能量'), findsNothing);
     expect(find.text('320'), findsOneWidget);
     expect(find.textContaining('目标 500 kcal'), findsOneWidget);
@@ -94,7 +94,7 @@ void main() {
   testWidgets('主视觉使用后端下发的运动与饮水目标', (tester) async {
     await tester.pumpWidget(
       _host(
-        TodayEnergyHero(
+        EnergySummaryCard(
           overview: _overview(burnTarget: 650, waterTarget: 2600),
         ),
       ),

@@ -72,7 +72,7 @@ class AppFrame extends ConsumerWidget {
 
   /// Height of the floating top bar, measured from the safe-area top.
   static const double topBarHeight = 8 + 55;
-  static const double _topSafeGap = 4;
+  static const double _topSafeGap = 8;
 
   /// Top space a page reserves so its first item starts below the floating
   /// bar, while scrolled content still passes underneath it.
@@ -200,7 +200,7 @@ class _TopBar extends StatelessWidget {
                     name: userName!,
                     avatar: avatar ?? '',
                     size: 39,
-                    showStatus: true,
+                    showStatus: false,
                   )
                 : SurfaceIcon(
                     key: ValueKey(section),

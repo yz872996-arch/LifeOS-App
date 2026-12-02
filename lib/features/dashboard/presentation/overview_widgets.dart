@@ -12,6 +12,7 @@ import '../../../core/ui/liquid_glass.dart';
 import '../application/day_status.dart';
 import '../data/dashboard_repository.dart';
 import '../domain/overview.dart';
+import 'metric_detail_screen.dart';
 
 /// 旧后端兼容兜底；新后端通过 overview.energy 下发用户目标。
 const double kDefaultBurnTargetKcal = 500;
@@ -19,9 +20,9 @@ const double kDefaultBurnTargetKcal = 500;
 /// 旧后端兼容兜底；新后端通过 overview.energy 下发用户目标。
 const double kDefaultWaterTargetMl = 2000;
 
-/// 首页顶部主视觉：Today + 运动消耗圆环 + 摄入/饮水进度条。
-class TodayEnergyHero extends StatelessWidget {
-  const TodayEnergyHero({
+/// 概览顶部紧凑能量卡：运动消耗圆环 + 摄入/饮水进度条。
+class EnergySummaryCard extends StatelessWidget {
+  const EnergySummaryCard({
     super.key,
     required this.overview,
     this.locked = false,
@@ -58,46 +59,25 @@ class TodayEnergyHero extends StatelessWidget {
       onLongPress: onLongPress,
       onDoubleTap: onDoubleTap,
       child: ContentSurface(
-        padding: const EdgeInsets.fromLTRB(18, 16, 18, 18),
+        padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Today',
-                        style: Theme.of(context).textTheme.headlineSmall
-                            ?.copyWith(
-                              fontSize: 24,
-                              fontWeight: FontWeight.w800,
-                              letterSpacing: 0,
-                            ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        overview.isToday
-                            ? '今天 · ${fmtDayHeader(overview.date)}'
-                            : fmtDayHeader(overview.date),
-                        style: Theme.of(context).textTheme.bodySmall
-                            ?.copyWith(color: t.textMuted),
-                      ),
-                    ],
-                  ),
+            if (locked)
+              Align(
+                alignment: Alignment.centerRight,
+                child: Padding(
+                  padding: const EdgeInsets.only(bottom: 6),
+                  child: _LockChip(label: '已锁定'),
                 ),
-                if (locked) _LockChip(label: '已锁定'),
-              ],
-            ),
-            const SizedBox(height: 16),
+              ),
             LayoutBuilder(
               builder: (context, constraints) {
-                final wide = constraints.maxWidth >= 620;
+                final wide = constraints.maxWidth >= 330;
                 final ring = _BurnRing(
-                  size: wide ? 208 : 176,
+                  size: wide ? 112 : 104,
+                  compact: true,
+                  locked: locked,
                   value: energy.burned,
                   target: burnTarget,
                   ratio: burnRatio,
@@ -131,7 +111,7 @@ class TodayEnergyHero extends StatelessWidget {
                 );
                 if (!wide) {
                   return Column(
-                    children: [ring, const SizedBox(height: 18), bars],
+                    children: [ring, const SizedBox(height: 10), bars],
                   );
                 }
                 return Row(
@@ -154,6 +134,8 @@ class TodayEnergyHero extends StatelessWidget {
 class _BurnRing extends StatelessWidget {
   const _BurnRing({
     required this.size,
+    this.compact = false,
+    this.locked = false,
     required this.value,
     required this.target,
     required this.ratio,
@@ -162,6 +144,8 @@ class _BurnRing extends StatelessWidget {
   });
 
   final double size;
+  final bool compact;
+  final bool locked;
   final double value;
   final double target;
   final double ratio;
@@ -199,7 +183,7 @@ class _BurnRing extends StatelessWidget {
                       fmtKcal(value),
                       style: Theme.of(context).textTheme.headlineMedium
                           ?.copyWith(
-                            fontSize: 34,
+                            fontSize: compact ? 21 : 34,
                             fontWeight: FontWeight.w800,
                             height: 1.05,
                             letterSpacing: 0,
@@ -208,27 +192,46 @@ class _BurnRing extends StatelessWidget {
                     Text(
                       'kcal',
                       style: Theme.of(context).textTheme.bodySmall
-                          ?.copyWith(color: t.textMuted, fontSize: 11),
+                          ?.copyWith(
+                            color: t.textMuted,
+                            fontSize: compact ? 9 : 11,
+                          ),
                     ),
-                    const SizedBox(height: 4),
-                    Text(
-                      '运动消耗',
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        color: t.textMuted,
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w600,
-                      ),
+                    SizedBox(height: compact ? 2 : 4),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (locked) ...[
+                          Icon(
+                            Icons.lock_rounded,
+                            size: compact ? 9 : 11,
+                            color: t.textMuted,
+                          ),
+                          const SizedBox(width: 2),
+                        ],
+                        Text(
+                          '运动消耗',
+                          style: Theme.of(context).textTheme.bodySmall
+                              ?.copyWith(
+                                color: t.textMuted,
+                                fontSize: compact ? 9.5 : 11.5,
+                                fontWeight: FontWeight.w600,
+                              ),
+                        ),
+                      ],
                     ),
                   ],
                 ),
               ],
             ),
           ),
-          const SizedBox(height: 8),
+          SizedBox(height: compact ? 4 : 8),
           Text(
             '目标 ${fmtKcal(target)} kcal · $percent%',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
             style: Theme.of(context).textTheme.bodySmall
-                ?.copyWith(color: t.textMuted, fontSize: 11),
+                ?.copyWith(color: t.textMuted, fontSize: compact ? 9.5 : 11),
           ),
         ],
       ),
@@ -958,6 +961,8 @@ class MetricGrid extends StatelessWidget {
         value: _metricValue(overview, 'steps'),
         format: (value) => fmtNumber(value),
         series: [for (final day in trends) _metricValue(day, 'steps')],
+        onTap: () =>
+            openMetricDetail(context, MetricKind.steps, day: overview.date),
       ),
       _GridMetric(
         label: '运动消耗',
@@ -967,6 +972,8 @@ class MetricGrid extends StatelessWidget {
         value: overview.energy.burned,
         format: fmtKcal,
         series: [for (final day in trends) day.energy.burned],
+        onTap: () =>
+            openMetricDetail(context, MetricKind.burned, day: overview.date),
       ),
       _GridMetric(
         label: '饮食摄入',
@@ -976,6 +983,8 @@ class MetricGrid extends StatelessWidget {
         value: overview.energy.intake,
         format: fmtKcal,
         series: [for (final day in trends) day.energy.intake],
+        onTap: () =>
+            openMetricDetail(context, MetricKind.intake, day: overview.date),
       ),
       _GridMetric(
         label: '饮水',
@@ -985,6 +994,8 @@ class MetricGrid extends StatelessWidget {
         value: overview.waterMl.toDouble(),
         format: (value) => fmtNumber(value / 1000, fraction: 1),
         series: [for (final day in trends) day.waterMl.toDouble()],
+        onTap: () =>
+            openMetricDetail(context, MetricKind.water, day: overview.date),
       ),
       _GridMetric(
         label: '睡眠',
@@ -997,6 +1008,8 @@ class MetricGrid extends StatelessWidget {
           for (final day in trends)
             day.sleep.hours ?? _metricValue(day, 'sleep_hours'),
         ],
+        onTap: () =>
+            openMetricDetail(context, MetricKind.sleep, day: overview.date),
       ),
       _GridMetric(
         label: '静息心率',
@@ -1006,6 +1019,8 @@ class MetricGrid extends StatelessWidget {
         value: _metricValue(overview, 'resting_hr'),
         format: (value) => fmtNumber(value),
         series: [for (final day in trends) _metricValue(day, 'resting_hr')],
+        onTap: () =>
+            openMetricDetail(context, MetricKind.restingHr, day: overview.date),
       ),
       _GridMetric(
         label: 'HRV',
@@ -1015,6 +1030,8 @@ class MetricGrid extends StatelessWidget {
         value: _metricValue(overview, 'hrv'),
         format: (value) => fmtNumber(value),
         series: [for (final day in trends) _metricValue(day, 'hrv')],
+        onTap: () =>
+            openMetricDetail(context, MetricKind.hrv, day: overview.date),
       ),
       _GridMetric(
         label: '体重',
@@ -1024,6 +1041,8 @@ class MetricGrid extends StatelessWidget {
         value: _metricValue(overview, 'weight_kg'),
         format: (value) => fmtNumber(value, fraction: 1),
         series: [for (final day in trends) _metricValue(day, 'weight_kg')],
+        onTap: () =>
+            openMetricDetail(context, MetricKind.weight, day: overview.date),
       ),
     ];
 
@@ -1064,6 +1083,7 @@ class _GridMetric {
     required this.value,
     required this.format,
     required this.series,
+    this.onTap,
   });
 
   final String label;
@@ -1073,6 +1093,7 @@ class _GridMetric {
   final double? value;
   final String Function(double value) format;
   final List<double?> series;
+  final VoidCallback? onTap;
 }
 
 class _MetricCard extends StatelessWidget {
@@ -1086,6 +1107,7 @@ class _MetricCard extends StatelessWidget {
     final hasTrend = metric.series.whereType<double>().length >= 2;
     return ContentSurface(
       padding: const EdgeInsets.fromLTRB(12, 11, 12, 10),
+      onTap: metric.onTap,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [

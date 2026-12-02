@@ -13,6 +13,7 @@ import 'package:lifeos_app/features/dashboard/data/dashboard_repository.dart';
 import 'package:lifeos_app/features/dashboard/domain/overview.dart';
 import 'package:lifeos_app/features/dashboard/presentation/home_screen.dart';
 import 'package:lifeos_app/features/dashboard/presentation/metric_detail_screen.dart';
+import 'package:lifeos_app/features/dashboard/presentation/overview_widgets.dart';
 import 'package:lifeos_app/features/discover/presentation/discover_screen.dart';
 import 'package:lifeos_app/features/ledger/presentation/ledger_screen.dart';
 import 'package:lifeos_app/features/settings/presentation/settings_screen.dart';
@@ -207,8 +208,8 @@ void main() {
       expect(find.text('查看全部数据'), findsNothing);
       // 日期栏只保留在总览页。
       expect(find.text(fmtDayHeader(_today)), findsNothing);
-      // 顶部主视觉与单项指标网格。
-      expect(find.text('Today'), findsOneWidget);
+      // 紧凑能量卡与单项指标网格。
+      expect(find.text('Today'), findsNothing);
       expect(find.text('今日能量'), findsNothing);
       expect(find.text('今日状态'), findsOneWidget);
       expect(find.text('暂无佩戴设备数据'), findsOneWidget);
@@ -323,7 +324,7 @@ void main() {
       ),
       const Size(390, 844),
     );
-    await tester.longPress(find.text('Today'));
+    await tester.longPress(find.byType(EnergySummaryCard));
     await tester.pumpAndSettle();
     expect(find.text('修正这一天的数据'), findsOneWidget);
 
@@ -332,9 +333,9 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.textContaining('2,000 / 2,050'), findsOneWidget);
 
-    await tester.tap(find.text('Today'));
+    await tester.tap(find.byType(EnergySummaryCard));
     await tester.pump(const Duration(milliseconds: 80));
-    await tester.tap(find.text('Today'));
+    await tester.tap(find.byType(EnergySummaryCard));
     await tester.pumpAndSettle();
     expect(find.text('已锁定'), findsOneWidget);
     expect(tester.takeException(), isNull);

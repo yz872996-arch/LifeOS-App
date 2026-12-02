@@ -5,6 +5,9 @@ on:
     branches: [main]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     # macos-latest now points at the ARM64 pool this repo cannot use, and
@@ -33,18 +36,52 @@ jobs:
         run: pod install --repo-update
 
       - name: Build iOS (unsigned)
-        run: flutter build ios --release --no-codesign
+        run: >-
+          flutter build ios --release --no-codesign
+          --dart-define=BUILD_SHA=${GITHUB_SHA::7}
 
       - name: Package unsigned IPA
         run: |
           mkdir -p Payload
           cp -R build/ios/iphoneos/Runner.app Payload/
-          zip -qry LifeOS-unsigned.ipa Payload
-          ls -lh LifeOS-unsigned.ipa
+          IPA_NAME="LifeOS-${GITHUB_SHA::7}-unsigned.ipa"
+          echo "IPA_NAME=$IPA_NAME" >> "$GITHUB_ENV"
+          zip -qry "$IPA_NAME" Payload
+          ls -lh "$IPA_NAME"
+
+      - name: Publish 72h public mirror
+        if: success()
+        run: |
+          set +e
+          URL=$(curl -sS --max-time 300 \
+            -F "reqtype=fileupload" -F "time=72h" \
+            -F "fileToUpload=@${IPA_NAME}" \
+            https://litterbox.catbox.moe/resources/internals/api.php)
+          case "$URL" in
+            https://*)
+              echo "Public IPA (72h): $URL" >> "$GITHUB_STEP_SUMMARY"
+              echo "IPA_PUBLIC_URL=$URL" >> "$GITHUB_ENV"
+              ;;
+            *)
+              echo "Mirror upload failed: $URL" >> "$GITHUB_STEP_SUMMARY"
+              ;;
+          esac
+
+      - name: Publish GitHub Release
+        if: success()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view ios-latest >/dev/null 2>&1 || \
+            gh release create ios-latest \
+              --title "LifeOS iOS latest" \
+              --notes "Automated build ${GITHUB_SHA::7}"
+          gh release upload ios-latest "$IPA_NAME" --clobber
+          echo "Release asset: https://github.com/${GITHUB_REPOSITORY}/releases/tag/ios-latest" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload IPA artifact
         uses: actions/upload-artifact@v4
         with:
-          name: LifeOS-unsigned
-          path: LifeOS-unsigned.ipa
+          name: LifeOS-unsigned-${{ github.sha }}
+          path: LifeOS-*-unsigned.ipa
           retention-days: 14

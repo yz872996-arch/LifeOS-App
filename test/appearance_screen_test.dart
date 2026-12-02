@@ -28,7 +28,7 @@ void main() {
     await _pumpAt(tester, const Size(1200, 800));
     expect(tester.takeException(), isNull);
     expect(find.text('透明度'), findsOneWidget);
-    expect(find.text('动态背景'), findsOneWidget);
+    expect(find.text('动态背景'), findsWidgets);
     expect(find.text('素材'), findsOneWidget);
   });
 

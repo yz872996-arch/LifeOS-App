@@ -86,6 +86,7 @@ class _SpringPressableState extends State<SpringPressable> {
   bool get _enabled => widget.onTap != null || widget.onLongPress != null;
 
   void _activate() {
+    HapticFeedback.lightImpact();
     if (widget.onTap != null) widget.onTap!();
   }
 
@@ -136,7 +137,12 @@ class _SpringPressableState extends State<SpringPressable> {
           onTapUp: _enabled ? (_) => setState(() => _pressed = false) : null,
           onTapCancel: _enabled ? () => setState(() => _pressed = false) : null,
           onTap: widget.onTap != null ? _activate : null,
-          onLongPress: widget.onLongPress,
+          onLongPress: widget.onLongPress == null
+              ? null
+              : () {
+                  HapticFeedback.lightImpact();
+                  widget.onLongPress!();
+                },
           child: AnimatedScale(
             scale: reducedMotion ? 1 : scale,
             duration: reducedMotion
