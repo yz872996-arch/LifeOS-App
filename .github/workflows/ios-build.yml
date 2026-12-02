@@ -39,6 +39,7 @@ jobs:
         run: >-
           flutter build ios --release --no-codesign
           --dart-define=BUILD_SHA=${GITHUB_SHA::7}
+          --dart-define=API_BASE_URL=https://desktop-0fhutt6.tail529b23.ts.net
 
       - name: Package unsigned IPA
         run: |

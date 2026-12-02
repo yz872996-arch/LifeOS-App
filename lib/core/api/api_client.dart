@@ -119,12 +119,23 @@ class ApiClient {
 
   void close() => _dio.close(force: true);
 
-  /// 去掉结尾斜杠；没写协议时按 http 处理（局域网自建服务常见）。
+  /// 去掉结尾斜杠；局域网地址补 http，公网域名补 https。
   static String normalizeBaseUrl(String raw) {
     var value = raw.trim();
     if (value.isEmpty) return value;
     if (!value.startsWith('http://') && !value.startsWith('https://')) {
-      value = 'http://$value';
+      final host = value.split('/').first;
+      final portMatch = RegExp(r':(\d+)$').firstMatch(host);
+      final port = portMatch?.group(1);
+      final local =
+          host.startsWith('localhost') ||
+          host.startsWith('127.') ||
+          host.startsWith('10.') ||
+          host.startsWith('192.168.') ||
+          RegExp(r'^172\.(1[6-9]|2\d|3[01])\.').hasMatch(host) ||
+          host.startsWith('[::1]');
+      final https = port == '443' || (!local && port == null);
+      value = '${https ? 'https' : 'http'}://$value';
     }
     while (value.endsWith('/')) {
       value = value.substring(0, value.length - 1);

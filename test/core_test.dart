@@ -17,6 +17,14 @@ void main() {
       ApiClient.normalizeBaseUrl('https://a.example.com//'),
       'https://a.example.com',
     );
+    expect(
+      ApiClient.normalizeBaseUrl('desktop-0fhutt6.tail529b23.ts.net'),
+      'https://desktop-0fhutt6.tail529b23.ts.net',
+    );
+    expect(
+      ApiClient.normalizeBaseUrl('127.0.0.1:8000'),
+      'http://127.0.0.1:8000',
+    );
     expect(ApiClient.normalizeBaseUrl(''), '');
   });
 

@@ -212,6 +212,42 @@ void main() {
     expect(container.read(sessionProvider).value?.signedIn, isFalse);
   });
 
+  test('缓存服务器失联时回退到构建内置地址', () async {
+    final store = await _storedSession();
+    var calls = 0;
+    final container = ProviderContainer(
+      overrides: [
+        tokenStoreProvider.overrideWithValue(store),
+        authRepositoryProvider.overrideWith(
+          (ref) => _FakeAuthRepository(ref, () async {
+            calls++;
+            if (calls == 1) {
+              throw const ApiFailure(ApiFailureKind.network, '连不上服务器');
+            }
+            return AuthSnapshot(
+              device: const Device(
+                id: 'd1',
+                label: '测试手机',
+                platform: 'android',
+                role: 'owner',
+              ),
+              user: _user(name: '回退成功'),
+            );
+          }),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    expect(container.read(sessionProvider).value?.signedIn, isTrue);
+    await _flush();
+
+    expect(calls, 2);
+    expect(store.cachedServerUrl, 'http://127.0.0.1:8000');
+    expect(container.read(sessionProvider).value?.user?.displayName, '回退成功');
+    expect(container.read(sessionProvider).value?.offline, isFalse);
+  });
+
   test('回前台只刷新今天，并遵守 60 秒节流', () {
     final now = DateTime(2026, 12, 1, 8);
 

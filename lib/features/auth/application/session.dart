@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/api/api_client.dart';
 import '../../../core/api/api_failure.dart';
 import '../../../core/auth/token_store.dart';
 import '../../../core/config/app_config.dart';
@@ -92,7 +93,7 @@ class SessionController extends AsyncNotifier<SessionState> {
 
   Future<void> _revalidateSession(TokenStore store, int generation) async {
     try {
-      final snapshot = await ref.read(authRepositoryProvider).me();
+      final snapshot = await _meWithServerFallback();
       if (!ref.mounted ||
           generation != _generation ||
           (store.cachedToken ?? '').isEmpty) {
@@ -141,6 +142,21 @@ class SessionController extends AsyncNotifier<SessionState> {
           ),
         );
       }
+    }
+  }
+
+  /// 缓存的服务器地址可能因换网络或换域名失效；失败时回退到构建内置地址。
+  Future<AuthSnapshot> _meWithServerFallback() async {
+    final repository = ref.read(authRepositoryProvider);
+    try {
+      return await repository.me();
+    } on ApiFailure catch (failure) {
+      if (failure.isUnauthorized) rethrow;
+      final fallback = ApiClient.normalizeBaseUrl(AppConfig.defaultBaseUrl);
+      final current = ApiClient.normalizeBaseUrl(ref.read(serverUrlProvider));
+      if (fallback.isEmpty || fallback == current) rethrow;
+      await ref.read(serverUrlProvider.notifier).save(fallback);
+      return repository.me();
     }
   }
 
