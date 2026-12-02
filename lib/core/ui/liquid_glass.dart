@@ -180,6 +180,7 @@ class ContentSurface extends StatelessWidget {
     this.borderRadius = const BorderRadius.all(Radius.circular(AppRadius.lg)),
     this.color,
     this.onTap,
+    this.onLongPress,
     this.highlight = false,
   });
 
@@ -188,6 +189,7 @@ class ContentSurface extends StatelessWidget {
   final BorderRadius borderRadius;
   final Color? color;
   final VoidCallback? onTap;
+  final VoidCallback? onLongPress;
   final bool highlight;
 
   @override
@@ -205,12 +207,12 @@ class ContentSurface extends StatelessWidget {
                 end: Alignment.bottomRight,
                 colors: light
                     ? [
-                        t.surface.withValues(alpha: 0.26),
-                        t.surface.withValues(alpha: 0.15),
+                        t.surface.withValues(alpha: 0.58),
+                        t.surface.withValues(alpha: 0.42),
                       ]
                     : [
-                        t.surface.withValues(alpha: 0.32),
-                        t.surface.withValues(alpha: 0.19),
+                        t.surface.withValues(alpha: 0.40),
+                        t.surface.withValues(alpha: 0.26),
                       ],
               )
             : null,
@@ -247,9 +249,10 @@ class ContentSurface extends StatelessWidget {
       ),
       child: glass,
     );
-    if (onTap == null) return shadowed;
+    if (onTap == null && onLongPress == null) return shadowed;
     return SpringPressable(
       onTap: onTap,
+      onLongPress: onLongPress,
       borderRadius: borderRadius,
       pressedScale: 0.985,
       hoverScale: 1.003,

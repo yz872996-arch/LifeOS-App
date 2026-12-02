@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:lifeos_app/app/app_frame.dart';
 import 'package:lifeos_app/core/platform/windows_renderer_settings.dart';
 import 'package:lifeos_app/core/theme/app_theme.dart';
+import 'package:lifeos_app/core/ui/detail_scaffold.dart';
 import 'package:lifeos_app/core/ui/format.dart';
 import 'package:lifeos_app/features/auth/application/session.dart';
 import 'package:lifeos_app/features/auth/domain/user_profile.dart';
@@ -232,8 +233,11 @@ void main() {
 
     testWidgets('设置页 ${size.width.toInt()}px 无溢出', (tester) async {
       await pumpAt(tester, const SettingsScreen(), size);
-      expect(find.text('性能与外观'), findsOneWidget);
-      expect(find.text('GPU 加速渲染'), findsOneWidget);
+      expect(find.text('账号与家庭'), findsOneWidget);
+      expect(find.text('外观与动态背景'), findsOneWidget);
+      expect(find.text('主题与显示'), findsOneWidget);
+      expect(find.text('个人目标'), findsOneWidget);
+      expect(find.text('AI 与隐私'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 
@@ -339,6 +343,78 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('已锁定'), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('长按指标卡打开数据编辑，不会误入详情页', (tester) async {
+    await pumpAt(
+      tester,
+      _shell(
+        const OverviewScreen(),
+        section: AppSection.overview,
+        title: '概览',
+        subtitle: '家庭健康与日常记录',
+      ),
+      const Size(390, 844),
+    );
+
+    await tester.longPress(find.text('步数'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('修正这一天的数据'), findsOneWidget);
+    expect(find.byType(DetailScaffold), findsNothing);
+  });
+
+  testWidgets('指标详情推到根 Navigator，避免双层导航栏', (tester) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          sessionProvider.overrideWith(_FakeSessionController.new),
+          windowsRendererStoreProvider.overrideWithValue(rendererStore),
+          metricSeriesProvider(MetricRequest(MetricKind.intake, _today))
+              .overrideWith(
+                (ref) async => [
+                  for (var i = 6; i >= 0; i--)
+                    MetricPoint(
+                      day: _today.subtract(Duration(days: i)),
+                      value: 1200 + i * 42,
+                    ),
+                ],
+              ),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.light(),
+          home: Scaffold(
+            body: Column(
+              children: [
+                const Text('外层页头'),
+                Expanded(
+                  child: Navigator(
+                    onGenerateRoute: (_) => MaterialPageRoute<void>(
+                      builder: (context) => Center(
+                        child: TextButton(
+                          onPressed: () => openMetricDetail(
+                            context,
+                            MetricKind.intake,
+                            day: _today,
+                          ),
+                          child: const Text('打开详情'),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('打开详情'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('外层页头'), findsNothing);
+    expect(find.byType(DetailScaffold), findsOneWidget);
   });
 
   testWidgets('设置页在大字体下仍可滚动且不溢出', (tester) async {

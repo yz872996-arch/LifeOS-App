@@ -296,6 +296,7 @@ class _OverviewBody extends ConsumerWidget {
                 trends:
                     ref.watch(overviewTrendProvider).value ??
                     const <Overview>[],
+                onEdit: () => _openDayEditor(context, ref, overview),
               ),
             ],
           ),
@@ -365,7 +366,7 @@ Future<void> openDayEditorForSelectedDay(
   await _openDayEditor(context, ref, overview);
 }
 
-class _DashboardBody extends StatelessWidget {
+class _DashboardBody extends ConsumerWidget {
   const _DashboardBody({
     required this.overview,
     required this.offline,
@@ -389,16 +390,18 @@ class _DashboardBody extends StatelessWidget {
   final ValueChanged<DateTime> onPickDate;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     return LayoutBuilder(
       builder: (context, constraints) {
         final wide = constraints.maxWidth >= AppBreakpoints.wideContent;
-        return wide ? _desktopBody(context) : _mobileBody(context);
+        return wide
+            ? _desktopBody(context, ref)
+            : _mobileBody(context, ref);
       },
     );
   }
 
-  Widget _mobileBody(BuildContext context) {
+  Widget _mobileBody(BuildContext context, WidgetRef ref) {
     final t = context.tokens;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -429,7 +432,11 @@ class _DashboardBody extends StatelessWidget {
         const SizedBox(height: AppSpacing.sm),
         ScrollReveal(
           order: 1,
-          child: MetricGrid(overview: overview, trends: trends),
+          child: MetricGrid(
+            overview: overview,
+            trends: trends,
+            onEdit: () => _openDayEditor(context, ref, overview),
+          ),
         ),
         const SizedBox(height: AppSpacing.lg),
         ScrollReveal(order: 2, child: _MealsSection(meals: overview.meals)),
@@ -459,7 +466,7 @@ class _DashboardBody extends StatelessWidget {
     );
   }
 
-  Widget _desktopBody(BuildContext context) {
+  Widget _desktopBody(BuildContext context, WidgetRef ref) {
     final t = context.tokens;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -498,7 +505,11 @@ class _DashboardBody extends StatelessWidget {
                 children: [
                   ScrollReveal(
                     order: 1,
-                    child: MetricGrid(overview: overview, trends: trends),
+                    child: MetricGrid(
+                      overview: overview,
+                      trends: trends,
+                      onEdit: () => _openDayEditor(context, ref, overview),
+                    ),
                   ),
                   const SizedBox(height: AppSpacing.lg),
                   Row(

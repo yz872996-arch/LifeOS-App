@@ -308,7 +308,10 @@ Future<void> openMetricDetail(
   DateTime? day,
 }) {
   final request = MetricRequest(kind, day ?? DateTime.now());
-  return Navigator.of(context).push(
+  // 详情页必须推到根 Navigator。若推到 StatefulShell 的分支 Navigator，
+  // AppFrame 的悬浮顶栏会留在下面，详情页自己的 DetailScaffold 再画一层，
+  // 就会出现两层导航栏并且返回按钮被遮挡。
+  return Navigator.of(context, rootNavigator: true).push(
     PageRouteBuilder<void>(
       transitionDuration: AppMotion.standard,
       reverseTransitionDuration: AppMotion.quick,

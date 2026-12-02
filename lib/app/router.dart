@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/ui/motion.dart';
+import '../features/appearance/presentation/appearance_screen.dart';
 import '../features/auth/application/session.dart';
 import '../features/auth/presentation/auth_screen.dart';
 import '../features/dashboard/presentation/home_screen.dart';
@@ -11,6 +12,7 @@ import '../features/ledger/presentation/ledger_screen.dart';
 import '../features/onboarding/application/welcome_controller.dart';
 import '../features/onboarding/presentation/welcome_screen.dart';
 import '../features/settings/presentation/settings_screen.dart';
+import '../features/settings/presentation/settings_detail_screens.dart';
 import '../features/settings/presentation/user_settings_screen.dart';
 import '../features/sources/presentation/sources_screen.dart';
 import '../features/updates/presentation/updates_screen.dart';
@@ -111,6 +113,38 @@ final routerProvider = Provider<GoRouter>((ref) {
         pageBuilder: (_, state) => NoTransitionPage(
           key: state.pageKey,
           child: const UserSettingsScreen(),
+        ),
+      ),
+      GoRoute(
+        path: '/settings/appearance',
+        parentNavigatorKey: _rootNavigatorKey,
+        pageBuilder: (_, state) => NoTransitionPage(
+          key: state.pageKey,
+          child: const AppearanceScreen(),
+        ),
+      ),
+      GoRoute(
+        path: '/settings/theme',
+        parentNavigatorKey: _rootNavigatorKey,
+        pageBuilder: (_, state) => NoTransitionPage(
+          key: state.pageKey,
+          child: const ThemeSettingsScreen(),
+        ),
+      ),
+      GoRoute(
+        path: '/settings/goals',
+        parentNavigatorKey: _rootNavigatorKey,
+        pageBuilder: (_, state) => NoTransitionPage(
+          key: state.pageKey,
+          child: const GoalsSettingsScreen(),
+        ),
+      ),
+      GoRoute(
+        path: '/settings/privacy',
+        parentNavigatorKey: _rootNavigatorKey,
+        pageBuilder: (_, state) => NoTransitionPage(
+          key: state.pageKey,
+          child: const PrivacySettingsScreen(),
         ),
       ),
     ],

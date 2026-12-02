@@ -740,7 +740,7 @@ class AppearanceScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     return DetailScaffold(
-      title: '性能',
+      title: '外观与动态背景',
       subtitle: '背景、透明度与动态参数',
       child: LifeScrollSmoother(
         child: ListView(

@@ -83,6 +83,7 @@ class EnergySummaryCard extends StatelessWidget {
                   ratio: burnRatio,
                   color: t.amber,
                   onTap: onOpenBurned,
+                  onLongPress: onLongPress,
                 );
                 final bars = Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -96,6 +97,7 @@ class EnergySummaryCard extends StatelessWidget {
                       ratio: intakeRatio,
                       color: t.accent,
                       onTap: onOpenIntake,
+                      onLongPress: onLongPress,
                     ),
                     const SizedBox(height: 16),
                     _GoalBar(
@@ -106,6 +108,7 @@ class EnergySummaryCard extends StatelessWidget {
                       ratio: waterRatio,
                       color: t.info,
                       onTap: onOpenWater,
+                      onLongPress: onLongPress,
                     ),
                   ],
                 );
@@ -141,6 +144,7 @@ class _BurnRing extends StatelessWidget {
     required this.ratio,
     required this.color,
     this.onTap,
+    this.onLongPress,
   });
 
   final double size;
@@ -151,6 +155,7 @@ class _BurnRing extends StatelessWidget {
   final double ratio;
   final Color color;
   final VoidCallback? onTap;
+  final VoidCallback? onLongPress;
 
   @override
   Widget build(BuildContext context) {
@@ -159,6 +164,7 @@ class _BurnRing extends StatelessWidget {
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: onTap,
+      onLongPress: onLongPress,
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -293,6 +299,7 @@ class _GoalBar extends StatelessWidget {
     required this.ratio,
     required this.color,
     this.onTap,
+    this.onLongPress,
   });
 
   final String label;
@@ -300,6 +307,7 @@ class _GoalBar extends StatelessWidget {
   final double ratio;
   final Color color;
   final VoidCallback? onTap;
+  final VoidCallback? onLongPress;
 
   @override
   Widget build(BuildContext context) {
@@ -308,6 +316,7 @@ class _GoalBar extends StatelessWidget {
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: onTap,
+      onLongPress: onLongPress,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -428,6 +437,7 @@ class TodayStatusCard extends ConsumerWidget {
     return ContentSurface(
       padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
       onTap: () => _pickStatus(context, ref),
+      onLongPress: () => _pickStatus(context, ref),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -675,6 +685,7 @@ class BudgetPreviewCard extends ConsumerWidget {
     return ContentSurface(
       padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
       onTap: () => context.go('/ledger'),
+      onLongPress: () => _editBudget(context, ref, limit),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -944,10 +955,16 @@ class _LockChip extends StatelessWidget {
 
 /// 单项指标网格：移动端 2 列，宽屏自动扩展为 3–5 列。
 class MetricGrid extends StatelessWidget {
-  const MetricGrid({super.key, required this.overview, this.trends = const []});
+  const MetricGrid({
+    super.key,
+    required this.overview,
+    this.trends = const [],
+    this.onEdit,
+  });
 
   final Overview overview;
   final List<Overview> trends;
+  final VoidCallback? onEdit;
 
   @override
   Widget build(BuildContext context) {
@@ -963,6 +980,7 @@ class MetricGrid extends StatelessWidget {
         series: [for (final day in trends) _metricValue(day, 'steps')],
         onTap: () =>
             openMetricDetail(context, MetricKind.steps, day: overview.date),
+        onLongPress: onEdit,
       ),
       _GridMetric(
         label: '运动消耗',
@@ -974,6 +992,7 @@ class MetricGrid extends StatelessWidget {
         series: [for (final day in trends) day.energy.burned],
         onTap: () =>
             openMetricDetail(context, MetricKind.burned, day: overview.date),
+        onLongPress: onEdit,
       ),
       _GridMetric(
         label: '饮食摄入',
@@ -985,6 +1004,7 @@ class MetricGrid extends StatelessWidget {
         series: [for (final day in trends) day.energy.intake],
         onTap: () =>
             openMetricDetail(context, MetricKind.intake, day: overview.date),
+        onLongPress: onEdit,
       ),
       _GridMetric(
         label: '饮水',
@@ -996,6 +1016,7 @@ class MetricGrid extends StatelessWidget {
         series: [for (final day in trends) day.waterMl.toDouble()],
         onTap: () =>
             openMetricDetail(context, MetricKind.water, day: overview.date),
+        onLongPress: onEdit,
       ),
       _GridMetric(
         label: '睡眠',
@@ -1010,6 +1031,7 @@ class MetricGrid extends StatelessWidget {
         ],
         onTap: () =>
             openMetricDetail(context, MetricKind.sleep, day: overview.date),
+        onLongPress: onEdit,
       ),
       _GridMetric(
         label: '静息心率',
@@ -1021,6 +1043,7 @@ class MetricGrid extends StatelessWidget {
         series: [for (final day in trends) _metricValue(day, 'resting_hr')],
         onTap: () =>
             openMetricDetail(context, MetricKind.restingHr, day: overview.date),
+        onLongPress: onEdit,
       ),
       _GridMetric(
         label: 'HRV',
@@ -1032,6 +1055,7 @@ class MetricGrid extends StatelessWidget {
         series: [for (final day in trends) _metricValue(day, 'hrv')],
         onTap: () =>
             openMetricDetail(context, MetricKind.hrv, day: overview.date),
+        onLongPress: onEdit,
       ),
       _GridMetric(
         label: '体重',
@@ -1043,6 +1067,7 @@ class MetricGrid extends StatelessWidget {
         series: [for (final day in trends) _metricValue(day, 'weight_kg')],
         onTap: () =>
             openMetricDetail(context, MetricKind.weight, day: overview.date),
+        onLongPress: onEdit,
       ),
     ];
 
@@ -1084,6 +1109,7 @@ class _GridMetric {
     required this.format,
     required this.series,
     this.onTap,
+    this.onLongPress,
   });
 
   final String label;
@@ -1094,6 +1120,7 @@ class _GridMetric {
   final String Function(double value) format;
   final List<double?> series;
   final VoidCallback? onTap;
+  final VoidCallback? onLongPress;
 }
 
 class _MetricCard extends StatelessWidget {
@@ -1108,6 +1135,7 @@ class _MetricCard extends StatelessWidget {
     return ContentSurface(
       padding: const EdgeInsets.fromLTRB(12, 11, 12, 10),
       onTap: metric.onTap,
+      onLongPress: metric.onLongPress,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -1178,7 +1206,7 @@ class _MetricCard extends StatelessWidget {
                     child: Text(
                       '暂无趋势',
                       style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        color: t.textMuted.withValues(alpha: 0.7),
+                        color: t.textMuted,
                         fontSize: 10,
                       ),
                     ),
