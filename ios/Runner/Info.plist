@@ -33,6 +33,8 @@
 	</dict>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>LifeOS 需要访问局域网内的服务器与设备。</string>
+	<key>NSHealthShareUsageDescription</key>
+	<string>LifeOS 读取你授权的步数、距离、活动消耗、心率和睡眠汇总，用于家庭健康看板。</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>LifeOS 需要访问相册，用来选择头像和自定义背景。</string>
 	<key>UIApplicationSceneManifest</key>

@@ -7,6 +7,7 @@ import '../../../core/ui/error_text.dart';
 import '../../../core/ui/liquid_glass.dart';
 import '../../../core/ui/motion.dart';
 import '../../dashboard/application/overview_controller.dart';
+import '../application/phone_health_controller.dart';
 import '../application/sources_controller.dart';
 import '../domain/device_probe.dart';
 import '../domain/fit_models.dart';
@@ -140,8 +141,10 @@ class _Content extends ConsumerWidget {
             const SizedBox(height: AppSpacing.lg),
             const ScrollReveal(order: 1, child: _MarrowSyncCard()),
             const SizedBox(height: AppSpacing.lg),
+            const ScrollReveal(order: 2, child: _PhoneHealthCard()),
+            const SizedBox(height: AppSpacing.lg),
             ScrollReveal(
-              order: 2,
+              order: 3,
               child: _AnswerCard(
                 answers: state.answers,
                 onChanged: controller.updateAnswers,
@@ -464,6 +467,164 @@ class _MarrowSyncCard extends ConsumerWidget {
           duration: const Duration(seconds: 2),
         ),
       );
+  }
+}
+
+class _PhoneHealthCard extends ConsumerWidget {
+  const _PhoneHealthCard();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final t = context.tokens;
+    final async = ref.watch(phoneHealthProvider);
+    return _Panel(
+      child: async.when(
+        loading: () => const Padding(
+          padding: EdgeInsets.symmetric(vertical: AppSpacing.sm),
+          child: LifeBufferBar(height: 2),
+        ),
+        error: (error, _) => Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('手机自身采集', style: Theme.of(context).textTheme.titleMedium),
+            const SizedBox(height: AppSpacing.xs),
+            Text(
+              error.toString(),
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                color: t.amber,
+              ),
+            ),
+          ],
+        ),
+        data: (state) {
+          final status = state.status;
+          final ios = status.platform == 'ios';
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Container(
+                    width: 40,
+                    height: 40,
+                    decoration: BoxDecoration(
+                      color: t.surfaceAlt,
+                      borderRadius: BorderRadius.circular(AppRadius.sm),
+                    ),
+                    child: Icon(
+                      Icons.directions_walk_rounded,
+                      size: 20,
+                      color: status.enabled ? t.accent : t.textMuted,
+                    ),
+                  ),
+                  const SizedBox(width: AppSpacing.sm),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '手机自身采集',
+                          style: Theme.of(context).textTheme.titleMedium,
+                        ),
+                        Text(
+                          ios
+                              ? '从 HealthKit 读取当天的步数、心率与活动消耗'
+                              : '系统计步器 + 前台服务',
+                          style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                            color: t.textMuted,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Switch.adaptive(
+                    value: status.enabled,
+                    onChanged: (enabled) => _toggle(context, ref, enabled),
+                  ),
+                ],
+              ),
+              if (!status.supported) ...[
+                const SizedBox(height: AppSpacing.sm),
+                Text(
+                  status.error ?? '当前设备不支持本机采集',
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: t.amber,
+                  ),
+                ),
+              ],
+              if (status.enabled) ...[
+                const SizedBox(height: AppSpacing.sm),
+                Wrap(
+                  spacing: AppSpacing.md,
+                  runSpacing: AppSpacing.xs,
+                  children: [
+                    _Meta(
+                      icon: Icons.event_available_rounded,
+                      text: '已记录 ${status.daysRecorded} 天',
+                    ),
+                    if (status.lastDay != null)
+                      _Meta(
+                        icon: Icons.update_rounded,
+                        text: '最近 ${status.lastDay}',
+                      ),
+                    if (!status.permissionGranted)
+                      _Meta(
+                        icon: Icons.lock_outline_rounded,
+                        text: '需要健康数据权限',
+                      ),
+                  ],
+                ),
+              ],
+              if (state.notice != null) ...[
+                const SizedBox(height: AppSpacing.sm),
+                Text(
+                  state.notice!,
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: t.amber,
+                  ),
+                ),
+              ],
+              const SizedBox(height: AppSpacing.sm),
+              Wrap(
+                spacing: AppSpacing.sm,
+                runSpacing: AppSpacing.xs,
+                children: [
+                  OutlinedButton.icon(
+                    onPressed: status.enabled && !state.syncing
+                        ? () => ref.read(phoneHealthProvider.notifier).syncNow()
+                        : null,
+                    icon: state.syncing
+                        ? const LifeLoader(size: 14, strokeWidth: 2)
+                        : const Icon(Icons.sync_rounded, size: 16),
+                    label: Text(state.syncing ? '正在同步' : '同步今天'),
+                  ),
+                  if (ios)
+                    TextButton.icon(
+                      onPressed: () =>
+                          ref.read(phoneHealthProvider.notifier).openSettings(),
+                      icon: const Icon(Icons.open_in_new_rounded, size: 15),
+                      label: const Text('打开健康权限'),
+                    ),
+                ],
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Future<void> _toggle(
+    BuildContext context,
+    WidgetRef ref,
+    bool enabled,
+  ) async {
+    final controller = ref.read(phoneHealthProvider.notifier);
+    final error = enabled
+        ? await controller.enable()
+        : await controller.disable();
+    if (error == null || !context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error)));
   }
 }
 
