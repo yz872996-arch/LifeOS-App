@@ -72,11 +72,15 @@ class AppFrame extends ConsumerWidget {
 
   /// Height of the floating top bar, measured from the safe-area top.
   static const double topBarHeight = 8 + 55;
+  static const double _topSafeGap = 4;
 
   /// Top space a page reserves so its first item starts below the floating
   /// bar, while scrolled content still passes underneath it.
   static double topInset(BuildContext context) =>
-      MediaQuery.viewPaddingOf(context).top + topBarHeight + AppSpacing.sm;
+      MediaQuery.viewPaddingOf(context).top +
+      _topSafeGap +
+      topBarHeight +
+      AppSpacing.sm;
 
   /// Bottom space for the dock, so content can scroll under it.
   static double bottomInset(BuildContext context) =>
@@ -99,6 +103,7 @@ class AppFrame extends ConsumerWidget {
             left: 0,
             right: 0,
             child: SafeArea(
+              minimum: const EdgeInsets.only(top: _topSafeGap),
               bottom: false,
               child: Padding(
                 padding: EdgeInsets.fromLTRB(horizontal, 8, horizontal, 0),
@@ -259,34 +264,20 @@ class _TopBarLabel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return AnimatedSwitcher(
+    return TweenAnimationBuilder<double>(
+      key: ValueKey(text),
+      tween: Tween(begin: 0, end: 1),
       duration: reducedMotion ? Duration.zero : AppMotion.standard,
-      switchInCurve: AppMotion.power3Out,
-      switchOutCurve: AppMotion.power2Out,
-      layoutBuilder: (currentChild, previousChildren) => Stack(
-        alignment: Alignment.centerLeft,
-        children: [...previousChildren, ?currentChild],
+      curve: AppMotion.power3Out,
+      builder: (context, value, child) => Opacity(
+        opacity: value,
+        child: Transform.translate(
+          offset: Offset(0, distance * 10 * (1 - value)),
+          child: child,
+        ),
       ),
-      transitionBuilder: (child, animation) {
-        final curved = CurvedAnimation(
-          parent: animation,
-          curve: AppMotion.power2Out,
-          reverseCurve: AppMotion.power3Out,
-        );
-        return FadeTransition(
-          opacity: curved,
-          child: SlideTransition(
-            position: Tween<Offset>(
-              begin: Offset(0, distance),
-              end: Offset.zero,
-            ).animate(curved),
-            child: child,
-          ),
-        );
-      },
       child: Text(
         text,
-        key: ValueKey(text),
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
         style: style,

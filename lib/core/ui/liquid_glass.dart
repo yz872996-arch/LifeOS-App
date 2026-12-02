@@ -230,7 +230,7 @@ class ContentSurface extends StatelessWidget {
             child: BackdropFilter(
               // 低强度模糊保留背景层次，同时避免大面积 BackdropFilter
               // 在高刷手机上拖慢滚动。
-              filter: ui.ImageFilter.blur(sigmaX: 4.5, sigmaY: 4.5),
+              filter: ui.ImageFilter.blur(sigmaX: 6, sigmaY: 6),
               child: surface,
             ),
           );

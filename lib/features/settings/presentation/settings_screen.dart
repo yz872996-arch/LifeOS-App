@@ -204,6 +204,7 @@ class _ProfileCard extends StatelessWidget {
     final t = context.tokens;
     return ContentSurface(
       onTap: onTap,
+      highlight: true,
       padding: const EdgeInsets.fromLTRB(16, 15, 12, 15),
       child: Row(
         children: [
@@ -288,6 +289,8 @@ class _SettingsSection extends StatelessWidget {
           ),
         ),
         ContentSurface(
+          highlight: true,
+          borderRadius: const BorderRadius.all(Radius.circular(AppRadius.xl)),
           padding: padded
               ? const EdgeInsets.all(AppSpacing.md)
               : EdgeInsets.zero,
@@ -396,6 +399,7 @@ class _GoalsSettings extends ConsumerWidget {
     final budget = ref.watch(dailyBudgetProvider);
     final burn = goals.value?.burnTargetKcal ?? 500;
     final water = goals.value?.waterTargetMl ?? 2000;
+    final city = goals.value?.city ?? '';
     final limit = budget.value;
     return Column(
       children: [
@@ -436,6 +440,17 @@ class _GoalsSettings extends ConsumerWidget {
             save: (value) => ref
                 .read(dashboardRepositoryProvider)
                 .setUserGoals(waterTargetMl: value * 1000),
+          ),
+        ),
+        const Divider(height: 1),
+        _GoalTile(
+          icon: Icons.location_on_rounded,
+          title: '所在城市',
+          value: city.isEmpty ? '未设置' : city,
+          onTap: () => _editCity(
+            context,
+            ref,
+            initial: city,
           ),
         ),
         const Divider(height: 1),
@@ -505,6 +520,98 @@ class _GoalTile extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+Future<void> _editCity(
+  BuildContext context,
+  WidgetRef ref, {
+  required String initial,
+}) async {
+  final value = await showDialog<String>(
+    context: context,
+    builder: (_) => _CityDialog(initial: initial),
+  );
+  if (value == null || !context.mounted) return;
+  final messenger = ScaffoldMessenger.maybeOf(context);
+  try {
+    await ref
+        .read(dashboardRepositoryProvider)
+        .setUserGoals(city: value);
+    ref.invalidate(userGoalsProvider);
+    messenger?.showSnackBar(
+      const SnackBar(content: Text('所在城市已更新，明早自动生成天气建议')),
+    );
+  } on ApiFailure catch (failure) {
+    messenger?.showSnackBar(SnackBar(content: Text(failure.message)));
+  }
+}
+
+class _CityDialog extends StatefulWidget {
+  const _CityDialog({required this.initial});
+
+  final String initial;
+
+  @override
+  State<_CityDialog> createState() => _CityDialogState();
+}
+
+class _CityDialogState extends State<_CityDialog> {
+  late final TextEditingController _controller = TextEditingController(
+    text: widget.initial,
+  );
+  String? _error;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final value = _controller.text.trim();
+    if (value.isEmpty) {
+      setState(() => _error = '请输入城市名称');
+      return;
+    }
+    Navigator.of(context).pop(value);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    return AlertDialog(
+      title: const Text('所在城市'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          TextField(
+            controller: _controller,
+            autofocus: true,
+            textInputAction: TextInputAction.done,
+            decoration: InputDecoration(
+              hintText: '例如 苏州',
+              errorText: _error,
+            ),
+            onSubmitted: (_) => _submit(),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            '用于每日 06:00 获取天气，并写入当天的 AI 健康建议上下文。',
+            style: Theme.of(context).textTheme.bodySmall
+                ?.copyWith(color: t.textMuted, fontSize: 11.5),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('取消'),
+        ),
+        FilledButton(onPressed: _submit, child: const Text('保存')),
+      ],
     );
   }
 }

@@ -31,10 +31,15 @@ final budgetInsightProvider = FutureProvider.autoDispose
     });
 
 class UserGoals {
-  const UserGoals({required this.burnTargetKcal, required this.waterTargetMl});
+  const UserGoals({
+    required this.burnTargetKcal,
+    required this.waterTargetMl,
+    this.city = '',
+  });
 
   final double burnTargetKcal;
   final double waterTargetMl;
+  final String city;
 
   factory UserGoals.fromJson(Map<String, dynamic> json) {
     double read(String key, double fallback) {
@@ -45,6 +50,7 @@ class UserGoals {
     return UserGoals(
       burnTargetKcal: read('burn_target_kcal', 500),
       waterTargetMl: read('water_target_ml', 2000),
+      city: (json['city'] ?? '').toString().trim(),
     );
   }
 }
@@ -173,6 +179,7 @@ class DashboardRepository {
   Future<UserGoals> setUserGoals({
     double? burnTargetKcal,
     double? waterTargetMl,
+    String? city,
   }) async {
     final json = await _ref
         .read(apiClientProvider)
@@ -181,6 +188,7 @@ class DashboardRepository {
           data: {
             'burn_target_kcal': ?burnTargetKcal,
             'water_target_ml': ?waterTargetMl,
+            'city': ?city,
           },
         );
     return UserGoals.fromJson(json);
