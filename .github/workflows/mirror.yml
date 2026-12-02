@@ -1,0 +1,38 @@
+name: Mirror iOS IPA
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  mirror:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Download latest release IPA
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p out
+          gh release download ios-latest --repo "$GITHUB_REPOSITORY" \
+            --pattern "*.ipa" --dir out
+          ls -lh out
+
+      - name: Upload 72h public mirror
+        run: |
+          FILE=$(ls out/*.ipa | head -n1)
+          URL=$(curl -sS --max-time 300 \
+            -F "reqtype=fileupload" -F "time=72h" \
+            -F "fileToUpload=@${FILE}" \
+            https://litterbox.catbox.moe/resources/internals/api.php)
+          echo "PUBLIC_URL=$URL"
+          echo "$URL" > mirror-url.txt
+
+      - name: Upload link as artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: public-url
+          path: mirror-url.txt
+          retention-days: 7
