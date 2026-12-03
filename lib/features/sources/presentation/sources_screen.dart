@@ -499,9 +499,45 @@ class _PhoneHealthCard extends ConsumerWidget {
         data: (state) {
           final status = state.status;
           final ios = status.platform == 'ios';
+          // Apple 只对付费开发者账号签发 HealthKit entitlement；
+          // 免费签名（Sideloadly / 个人 Team）装上去会直接报
+          // "Missing com.apple.developer.healthkit entitlement"。
+          final needsPaidAccount = ios && !status.permissionGranted;
           return Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              if (needsPaidAccount) ...[
+                Container(
+                  padding: const EdgeInsets.fromLTRB(11, 9, 11, 9),
+                  margin: const EdgeInsets.only(bottom: AppSpacing.sm),
+                  decoration: BoxDecoration(
+                    color: t.amber.withValues(alpha: 0.10),
+                    borderRadius: BorderRadius.circular(AppRadius.sm),
+                    border: Border.all(
+                      color: t.amber.withValues(alpha: 0.28),
+                    ),
+                  ),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Icon(
+                        Icons.info_outline_rounded,
+                        size: 15,
+                        color: t.amber,
+                      ),
+                      const SizedBox(width: AppSpacing.xs),
+                      Expanded(
+                        child: Text(
+                          '需付费 Apple 开发者账号（¥688/年）。免费签名会被系统拒绝。'
+                          '现在用上方的 Marrow 自动化就够了，这里可以不管。',
+                          style: Theme.of(context).textTheme.bodySmall
+                              ?.copyWith(color: t.amber, height: 1.5),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
               Row(
                 children: [
                   Container(
