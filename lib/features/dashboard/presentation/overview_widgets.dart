@@ -649,7 +649,9 @@ class MetricGrid extends StatelessWidget {
 
   final Overview overview;
   final List<Overview> trends;
-  final VoidCallback? onEdit;
+
+  /// 长按某张卡时回调卡片 id；具体改哪个字段由页面决定。
+  final ValueChanged<String>? onEdit;
 
   /// 概览页只留 5 项核心指标（步数 / 心率 / 压力 / 睡眠 / 静息心率），
   /// 详情页仍然显示完整 8 项。
@@ -658,6 +660,8 @@ class MetricGrid extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
+    void Function()? longPressFor(String id) =>
+        onEdit == null ? null : () => onEdit!(id);
     final cards = <_GridMetric>[
       _GridMetric(
         id: 'steps',
@@ -674,7 +678,7 @@ class MetricGrid extends StatelessWidget {
           day: overview.date,
           initialValue: _metricValue(overview, 'steps'),
         ),
-        onLongPress: onEdit,
+        onLongPress: longPressFor('steps'),
       ),
       _GridMetric(
         id: 'burned',
@@ -691,7 +695,7 @@ class MetricGrid extends StatelessWidget {
           day: overview.date,
           initialValue: overview.energy.burned,
         ),
-        onLongPress: onEdit,
+        onLongPress: longPressFor('burned'),
       ),
       _GridMetric(
         id: 'intake',
@@ -708,7 +712,7 @@ class MetricGrid extends StatelessWidget {
           day: overview.date,
           initialValue: overview.energy.intake,
         ),
-        onLongPress: onEdit,
+        onLongPress: longPressFor('intake'),
       ),
       _GridMetric(
         id: 'water',
@@ -725,7 +729,7 @@ class MetricGrid extends StatelessWidget {
           day: overview.date,
           initialValue: overview.waterMl.toDouble(),
         ),
-        onLongPress: onEdit,
+        onLongPress: longPressFor('water'),
       ),
       _GridMetric(
         id: 'sleep',
@@ -746,7 +750,7 @@ class MetricGrid extends StatelessWidget {
           initialValue:
               overview.sleep.hours ?? _metricValue(overview, 'sleep_hours'),
         ),
-        onLongPress: onEdit,
+        onLongPress: longPressFor('sleep'),
       ),
       _GridMetric(
         id: 'resting_hr',
@@ -754,16 +758,25 @@ class MetricGrid extends StatelessWidget {
         unit: 'bpm',
         icon: Icons.favorite_rounded,
         color: t.info,
-        value: _metricValue(overview, 'resting_hr'),
+        value:
+            _metricValue(overview, 'resting_hr') ??
+            overview.vitals.resting?.value,
         format: (value) => fmtNumber(value),
         series: [for (final day in trends) _metricValue(day, 'resting_hr')],
+        caption: _metricValue(overview, 'resting_hr') != null
+            ? null
+            : overview.vitals.resting == null
+            ? '今日暂无静息心率'
+            : _vitalCaption(overview.vitals.resting!),
         onTap: () => openMetricDetail(
           context,
           MetricKind.restingHr,
           day: overview.date,
-          initialValue: _metricValue(overview, 'resting_hr'),
+          initialValue:
+              _metricValue(overview, 'resting_hr') ??
+              overview.vitals.resting?.value,
         ),
-        onLongPress: onEdit,
+        onLongPress: longPressFor('resting_hr'),
       ),
       _GridMetric(
         id: 'hrv',
@@ -780,7 +793,7 @@ class MetricGrid extends StatelessWidget {
           day: overview.date,
           initialValue: _metricValue(overview, 'hrv'),
         ),
-        onLongPress: onEdit,
+        onLongPress: longPressFor('hrv'),
       ),
       _GridMetric(
         id: 'weight',
@@ -797,7 +810,7 @@ class MetricGrid extends StatelessWidget {
           day: overview.date,
           initialValue: _metricValue(overview, 'weight_kg'),
         ),
-        onLongPress: onEdit,
+        onLongPress: longPressFor('weight'),
       ),
     ];
 
@@ -851,9 +864,11 @@ class MetricGrid extends StatelessWidget {
       color: t.danger,
       value: hr?.value,
       format: (value) => fmtNumber(value),
-      series: [for (final day in trends) _metricValue(day, 'avg_hr')],
-      caption: hr == null ? '暂无心率数据' : '更新于 ${_vitalTime(hr.at)}',
-      onLongPress: onEdit,
+      series: const [],
+      caption: hr == null
+          ? '今日与近期都没有心率'
+          : _vitalCaption(hr),
+      onLongPress: onEdit == null ? null : () => onEdit!('hr'),
     );
   }
 
@@ -884,7 +899,7 @@ class MetricGrid extends StatelessWidget {
           : hrv == null
           ? null
           : 'HRV ${fmtNumber(hrv.value)} ms',
-      onLongPress: onEdit,
+      onLongPress: onEdit == null ? null : () => onEdit!('stress'),
     );
   }
 
@@ -898,6 +913,22 @@ class MetricGrid extends StatelessWidget {
     return sameDay
         ? '$hh:$mm'
         : '${at.month}-${at.day.toString().padLeft(2, '0')} $hh:$mm';
+  }
+
+  /// 生命体征脚注：先报数据日，再报写入时刻，避免把补录的昨天当成实时值。
+  String _vitalCaption(VitalSample sample) {
+    final day = sample.day;
+    final at = sample.at;
+    final now = DateTime.now();
+    final sameDay =
+        day != null &&
+        day.year == now.year &&
+        day.month == now.month &&
+        day.day == now.day;
+    if (day != null && !sameDay) {
+      return '${day.month}-${day.day.toString().padLeft(2, '0')} 的数据';
+    }
+    return at == null ? '手动修正' : '更新于 ${_vitalTime(at)}';
   }
 }
 
@@ -1002,7 +1033,18 @@ class _MetricCard extends StatelessWidget {
           SizedBox(
             height: 26,
             width: double.infinity,
-            child: hasTrend
+            child: metric.caption != null
+                ? Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      metric.caption!,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.bodySmall
+                          ?.copyWith(color: t.textMuted, fontSize: 10),
+                    ),
+                  )
+                : hasTrend
                 ? CustomPaint(
                     painter: SparklinePainter(
                       values: metric.series,
@@ -1012,7 +1054,7 @@ class _MetricCard extends StatelessWidget {
                 : Align(
                     alignment: Alignment.centerLeft,
                     child: Text(
-                      metric.caption ?? '暂无趋势',
+                      '暂无趋势',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: Theme.of(context).textTheme.bodySmall

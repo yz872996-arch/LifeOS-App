@@ -60,6 +60,57 @@ void main() {
     expect(unlocked.isStale(overview), isFalse);
   });
 
+  test('单指标修正覆盖卡片和生命体征，并在新样本到达后失效', () {
+    final overview = Overview.fromJson({
+      'date': '2026-12-03',
+      'is_today': true,
+      'metrics': [
+        {'key': 'steps', 'label': '步数', 'value': 306, 'unit': '步'},
+        {'key': 'hrv', 'label': 'HRV', 'value': 80.28, 'unit': 'ms'},
+      ],
+      'vitals': {
+        'hr': {'value': 68, 'at': '2026-12-03 17:53'},
+        'resting': {'value': 54, 'at': '2026-12-03 20:11'},
+        'hrv': {
+          'value': 80.28,
+          'at': '2026-12-03 20:11',
+          'median': 55.56,
+        },
+      },
+    });
+    final override = DayOverride.fromOverview(
+      overview,
+      metricValues: {'steps': 1200, 'avg_hr': 72, 'resting_hr': 58, 'hrv': 55},
+      baseMetrics: {
+        'steps': 306,
+        'avg_hr': null,
+        'resting_hr': null,
+        'hrv': 80.28,
+      },
+      locked: true,
+    );
+    final result = applyDayOverride(overview, override);
+    expect(
+      result.metrics.firstWhere((metric) => metric.key == 'steps').value,
+      1200,
+    );
+    expect(result.vitals.hr!.value, 72);
+    expect(result.vitals.resting!.value, 58);
+    expect(result.vitals.hrv!.value, 55);
+    expect(result.vitals.stress, isNotNull);
+
+    final fresh = Overview.fromJson({
+      'date': '2026-12-03',
+      'is_today': true,
+      'metrics': [
+        {'key': 'steps', 'label': '步数', 'value': 900, 'unit': '步'},
+        {'key': 'hrv', 'label': 'HRV', 'value': 80.28, 'unit': 'ms'},
+      ],
+    });
+    expect(override.isStale(fresh), isFalse);
+    expect(override.copyWith(locked: false).isStale(fresh), isTrue);
+  });
+
   test('overview 能解析完整数据', () {
     final overview = Overview.fromJson({
       'date': '2026-11-30',

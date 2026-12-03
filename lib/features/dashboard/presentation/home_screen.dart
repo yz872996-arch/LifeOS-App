@@ -291,7 +291,7 @@ class _OverviewBody extends ConsumerWidget {
                 trends:
                     ref.watch(overviewTrendProvider).value ??
                     const <Overview>[],
-                onEdit: () => _openDayEditor(context, ref, overview),
+                onEdit: (id) => _openMetricEditor(context, ref, overview, id),
                 showVitals: true,
               ),
             ],
@@ -362,6 +362,350 @@ Future<void> openDayEditorForSelectedDay(
   await _openDayEditor(context, ref, overview);
 }
 
+/// 单张指标卡对应的可编辑字段；压力卡由 HRV 推导，不单独编辑。
+class _MetricSpec {
+  const _MetricSpec({
+    required this.label,
+    required this.unit,
+    this.dayField,
+    this.metricKey,
+    this.integer = false,
+  });
+
+  final String label;
+  final String unit;
+  final String? dayField;
+  final String? metricKey;
+  final bool integer;
+}
+
+const Map<String, _MetricSpec> _metricSpecs = {
+  'steps': _MetricSpec(
+    label: '步数',
+    unit: '步',
+    metricKey: 'steps',
+    integer: true,
+  ),
+  'burned': _MetricSpec(label: '运动消耗', unit: 'kcal', dayField: 'burned'),
+  'intake': _MetricSpec(label: '饮食摄入', unit: 'kcal', dayField: 'intake'),
+  'water': _MetricSpec(
+    label: '饮水',
+    unit: 'ml',
+    dayField: 'water',
+    integer: true,
+  ),
+  'sleep': _MetricSpec(label: '睡眠', unit: '小时', dayField: 'sleep'),
+  'resting_hr': _MetricSpec(
+    label: '静息心率',
+    unit: 'bpm',
+    metricKey: 'resting_hr',
+  ),
+  'hrv': _MetricSpec(label: 'HRV', unit: 'ms', metricKey: 'hrv'),
+  'weight': _MetricSpec(label: '体重', unit: 'kg', metricKey: 'weight_kg'),
+  'hr': _MetricSpec(label: '心率', unit: 'bpm', metricKey: 'avg_hr'),
+};
+
+double? _overviewMetricValue(Overview overview, String key) {
+  for (final metric in overview.metrics) {
+    if (metric.key == key) return metric.value;
+  }
+  return null;
+}
+
+double? _specValue(Overview overview, _MetricSpec spec) {
+  final field = spec.dayField;
+  if (field == 'intake') return overview.energy.intake;
+  if (field == 'burned') return overview.energy.burned;
+  if (field == 'sleep') return overview.sleep.hours;
+  if (field == 'water') return overview.waterMl.toDouble();
+  final key = spec.metricKey ?? '';
+  final direct = _overviewMetricValue(overview, key);
+  if (direct != null) return direct;
+  return switch (key) {
+    'avg_hr' => overview.vitals.hr?.value,
+    'resting_hr' => overview.vitals.resting?.value,
+    'hrv' => overview.vitals.hrv?.value,
+    _ => null,
+  };
+}
+
+bool _hasDayField(DayOverride? current, String field) {
+  if (current == null) return false;
+  return switch (field) {
+    'intake' => current.intake != null,
+    'burned' => current.burned != null,
+    'sleep' => current.sleepHours != null,
+    'water' => current.waterMl != null,
+    _ => false,
+  };
+}
+
+/// 长按某张卡：只改这张卡的数字，整天编辑仍从底部入口进入。
+Future<void> _openMetricEditor(
+  BuildContext context,
+  WidgetRef ref,
+  Overview overview,
+  String id,
+) async {
+  final spec = _metricSpecs[id];
+  if (spec == null) {
+    await _openDayEditor(context, ref, overview);
+    return;
+  }
+  final raw = ref.read(overviewProvider).value ?? overview;
+  final current = ref.read(dayOverrideProvider)[fmtIsoDay(raw.date)];
+  final hasOverride = spec.dayField != null
+      ? _hasDayField(current, spec.dayField!)
+      : current?.metricValues.containsKey(spec.metricKey) ?? false;
+  final initial = hasOverride
+      ? spec.dayField != null
+            ? _specValue(
+                applyDayOverride(raw, current),
+                spec,
+              )
+            : current?.metricValues[spec.metricKey!]
+      : _specValue(raw, spec);
+  final outcome = await showModalBottomSheet<_MetricEditOutcome>(
+    context: context,
+    isScrollControlled: true,
+    backgroundColor: Colors.transparent,
+    barrierColor: Colors.black.withValues(alpha: 0.38),
+    builder: (context) => _MetricEditSheet(
+      overview: raw,
+      spec: spec,
+      initialValue: initial,
+      hasOverride: hasOverride,
+      locked: current?.locked ?? false,
+    ),
+  );
+  if (outcome == null) return;
+  if (!context.mounted) return;
+  if (outcome.openDayEditor) {
+    await _openDayEditor(context, ref, raw);
+    return;
+  }
+  var next = current ?? DayOverride.fromOverview(raw);
+  final field = spec.dayField;
+  if (field != null) {
+    final value = outcome.value;
+    if (field == 'intake') {
+      next = next.copyWith(intake: value, clearIntake: value == null);
+    } else if (field == 'burned') {
+      next = next.copyWith(burned: value, clearBurned: value == null);
+    } else if (field == 'sleep') {
+      next = next.copyWith(sleepHours: value, clearSleep: value == null);
+    } else if (field == 'water') {
+      final ml = value?.round();
+      next = next.copyWith(waterMl: ml, clearWater: ml == null);
+    }
+  } else {
+    final key = spec.metricKey!;
+    final values = Map<String, double>.from(next.metricValues);
+    final bases = Map<String, double?>.from(next.baseMetrics);
+    if (outcome.value == null) {
+      values.remove(key);
+      bases.remove(key);
+    } else {
+      values[key] = outcome.value!;
+      bases[key] = _overviewMetricValue(raw, key);
+    }
+    next = next.copyWith(metricValues: values, baseMetrics: bases);
+  }
+  next = next.copyWith(locked: outcome.locked);
+  await ref.read(dayOverrideProvider.notifier).save(raw.date, next);
+}
+
+class _MetricEditOutcome {
+  const _MetricEditOutcome.value(this.value, {required this.locked})
+    : openDayEditor = false;
+
+  const _MetricEditOutcome.dayEditor()
+    : value = null,
+      locked = false,
+      openDayEditor = true;
+
+  final double? value;
+  final bool locked;
+  final bool openDayEditor;
+}
+
+class _MetricEditSheet extends StatefulWidget {
+  const _MetricEditSheet({
+    required this.overview,
+    required this.spec,
+    required this.initialValue,
+    required this.hasOverride,
+    required this.locked,
+  });
+
+  final Overview overview;
+  final _MetricSpec spec;
+  final double? initialValue;
+  final bool hasOverride;
+  final bool locked;
+
+  @override
+  State<_MetricEditSheet> createState() => _MetricEditSheetState();
+}
+
+class _MetricEditSheetState extends State<_MetricEditSheet> {
+  late final TextEditingController _value;
+  late bool _locked;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _value = TextEditingController(text: _format(widget.initialValue));
+    _locked = widget.locked;
+  }
+
+  static String _format(double? value) {
+    if (value == null) return '';
+    if (value == value.roundToDouble()) return value.round().toString();
+    return value.toStringAsFixed(1);
+  }
+
+  @override
+  void dispose() {
+    _value.dispose();
+    super.dispose();
+  }
+
+  void _save() {
+    final text = _value.text.trim();
+    if (text.isEmpty) {
+      Navigator.of(context).pop(
+        _MetricEditOutcome.value(null, locked: _locked),
+      );
+      return;
+    }
+    final value = double.tryParse(text.replaceAll(',', '.'));
+    if (value == null || value.isNaN || value.isInfinite || value < 0) {
+      setState(() => _error = '请输入大于或等于 0 的数字');
+      return;
+    }
+    Navigator.of(context).pop(
+      _MetricEditOutcome.value(
+        widget.spec.integer ? value.roundToDouble() : value,
+        locked: _locked,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    final insets = MediaQuery.viewInsetsOf(context).bottom;
+    return Padding(
+      padding: EdgeInsets.only(bottom: insets),
+      child: Container(
+        decoration: BoxDecoration(
+          color: t.surface,
+          borderRadius: const BorderRadius.vertical(
+            top: Radius.circular(AppRadius.xxl),
+          ),
+          border: Border.all(color: t.border),
+        ),
+        padding: const EdgeInsets.fromLTRB(18, 10, 18, 18),
+        child: SafeArea(
+          top: false,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Center(
+                child: Container(
+                  width: 38,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: t.border,
+                    borderRadius: BorderRadius.circular(AppRadius.pill),
+                  ),
+                ),
+              ),
+              const SizedBox(height: AppSpacing.md),
+              Text(
+                '修改「${widget.spec.label}」',
+                style: Theme.of(context).textTheme.titleMedium
+                    ?.copyWith(fontSize: 17, fontWeight: FontWeight.w700),
+              ),
+              Text(
+                '${fmtDayHeader(widget.overview.date)} · 只改这一项',
+                style: Theme.of(context).textTheme.bodySmall
+                    ?.copyWith(color: t.textMuted),
+              ),
+              const SizedBox(height: AppSpacing.md),
+              TextField(
+                controller: _value,
+                autofocus: true,
+                keyboardType: TextInputType.numberWithOptions(
+                  decimal: !widget.spec.integer,
+                ),
+                inputFormatters: [
+                  TextInputFormatter.withFunction((oldValue, newValue) {
+                    if (newValue.text.isEmpty ||
+                        RegExp(
+                          r'^\d*(?:[.,]\d*)?$',
+                        ).hasMatch(newValue.text)) {
+                      return newValue;
+                    }
+                    return oldValue;
+                  }),
+                ],
+                onChanged: (_) {
+                  if (_error != null) setState(() => _error = null);
+                },
+                onSubmitted: (_) => _save(),
+                decoration: InputDecoration(
+                  labelText: widget.spec.label,
+                  suffixText: widget.spec.unit,
+                  isDense: true,
+                  errorText: _error,
+                ),
+              ),
+              const SizedBox(height: AppSpacing.sm),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      '锁定修正（新数据入库也不覆盖）',
+                      style: Theme.of(context).textTheme.bodySmall
+                          ?.copyWith(color: t.textMuted),
+                    ),
+                  ),
+                  Switch.adaptive(
+                    value: _locked,
+                    onChanged: (value) => setState(() => _locked = value),
+                  ),
+                ],
+              ),
+              const SizedBox(height: AppSpacing.sm),
+              FilledButton(
+                onPressed: _save,
+                child: const Text('保存修正'),
+              ),
+              if (widget.hasOverride)
+                TextButton(
+                  onPressed: () => Navigator.of(context).pop(
+                    _MetricEditOutcome.value(null, locked: _locked),
+                  ),
+                  child: const Text('清除这项修正'),
+                ),
+              TextButton(
+                onPressed: () => Navigator.of(
+                  context,
+                ).pop(const _MetricEditOutcome.dayEditor()),
+                child: const Text('修改一整天的数据'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _DashboardBody extends ConsumerWidget {
   const _DashboardBody({
     required this.overview,
@@ -429,7 +773,7 @@ class _DashboardBody extends ConsumerWidget {
           child: MetricGrid(
             overview: overview,
             trends: trends,
-            onEdit: () => _openDayEditor(context, ref, overview),
+            onEdit: (id) => _openMetricEditor(context, ref, overview, id),
           ),
         ),
         const SizedBox(height: AppSpacing.lg),
@@ -499,7 +843,8 @@ class _DashboardBody extends ConsumerWidget {
                     child: MetricGrid(
                       overview: overview,
                       trends: trends,
-                      onEdit: () => _openDayEditor(context, ref, overview),
+                      onEdit: (id) =>
+                          _openMetricEditor(context, ref, overview, id),
                     ),
                   ),
                   const SizedBox(height: AppSpacing.lg),

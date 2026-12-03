@@ -177,11 +177,16 @@ class AmbientBackdrop extends ConsumerWidget {
       );
     }
 
+    // 手机端每帧重抓整屏背景（还叠着视频）是掉帧主因：改成缓存快照，
+    // 折射效果仍在，但不再逐帧读回。桌面端保留实时抓取。
+    final realTimeCapture = !reducedMotion && !_isPhone;
     return LiquidGlassView(
       backgroundWidget: backdrop,
       pixelRatio: Platform.isWindows ? 0.62 : 0.72,
-      refreshRate: LiquidGlassRefreshRate.medium,
-      realTimeCapture: !reducedMotion,
+      refreshRate: _isPhone
+          ? LiquidGlassRefreshRate.low
+          : LiquidGlassRefreshRate.medium,
+      realTimeCapture: realTimeCapture,
       useSync: true,
       child: LiquidGlassHost(child: child),
     );

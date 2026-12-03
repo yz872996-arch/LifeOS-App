@@ -1,5 +1,3 @@
-import 'dart:ui' as ui;
-
 import 'package:material_ui/material_ui.dart';
 import 'package:liquid_glass_easy/liquid_glass_easy.dart';
 
@@ -196,7 +194,6 @@ class ContentSurface extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = context.tokens;
     final light = Theme.of(context).brightness == Brightness.light;
-    final highContrast = MediaQuery.highContrastOf(context);
     final surface = Container(
       padding: padding,
       decoration: BoxDecoration(
@@ -207,12 +204,12 @@ class ContentSurface extends StatelessWidget {
                 end: Alignment.bottomRight,
                 colors: light
                     ? [
-                        t.surface.withValues(alpha: 0.58),
-                        t.surface.withValues(alpha: 0.42),
+                        t.surface.withValues(alpha: 0.74),
+                        t.surface.withValues(alpha: 0.62),
                       ]
                     : [
-                        t.surface.withValues(alpha: 0.40),
-                        t.surface.withValues(alpha: 0.26),
+                        t.surface.withValues(alpha: 0.58),
+                        t.surface.withValues(alpha: 0.44),
                       ],
               )
             : null,
@@ -225,24 +222,18 @@ class ContentSurface extends StatelessWidget {
       ),
       child: child,
     );
-    final glass = highContrast
-        ? surface
-        : ClipRRect(
-            borderRadius: borderRadius,
-            child: BackdropFilter(
-              // 低强度模糊保留背景可读层次，同时减轻高刷手机上的合成开销。
-              filter: ui.ImageFilter.blur(sigmaX: 3.2, sigmaY: 3.2),
-              child: surface,
-            ),
-          );
+    // 卡片曾经逐张挂 BackdropFilter：视频背景下每帧都要重新做一次高斯模糊，
+    // 5 张卡就是 5 次全屏采样。改用提高不透明度的半透明填充，
+    // 静态观感接近，但不再有每帧模糊合成；高对比模式下本来就是纯色。
+    final glass = ClipRRect(borderRadius: borderRadius, child: surface);
     final shadowed = DecoratedBox(
       decoration: BoxDecoration(
         borderRadius: borderRadius,
         boxShadow: [
           BoxShadow(
             color: t.shadow.withValues(alpha: light ? 0.6 : 0.5),
-            blurRadius: 18,
-            offset: const Offset(0, 7),
+            blurRadius: 12,
+            offset: const Offset(0, 5),
           ),
         ],
       ),

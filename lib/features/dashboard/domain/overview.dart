@@ -308,10 +308,15 @@ DateTime? _parseTimestamp(dynamic value) {
 
 /// 一条带时间的生命体征样本。
 class VitalSample {
-  const VitalSample({required this.value, this.at});
+  const VitalSample({required this.value, this.at, this.day});
 
   final double value;
+
+  /// 最近一次写入的时刻。
   final DateTime? at;
+
+  /// 指标归属的那一天；Marrow 补录昨天时与 [at] 不同。
+  final DateTime? day;
 }
 
 /// HRV 样本，附带个人近 30 天中位数。
@@ -336,14 +341,28 @@ class StressReading {
 
 /// 概览页顶部的生命体征：最近一次心率、HRV 与压力评估。
 class Vitals {
-  const Vitals({this.hr, this.hrv, this.stress});
+  const Vitals({this.hr, this.resting, this.hrv, this.stress});
 
   final VitalSample? hr;
+  final VitalSample? resting;
   final HrvSample? hrv;
   final StressReading? stress;
 
+  Vitals copyWith({
+    VitalSample? hr,
+    VitalSample? resting,
+    HrvSample? hrv,
+    StressReading? stress,
+  }) => Vitals(
+    hr: hr ?? this.hr,
+    resting: resting ?? this.resting,
+    hrv: hrv ?? this.hrv,
+    stress: stress ?? this.stress,
+  );
+
   factory Vitals.fromJson(Map<String, dynamic> json) {
     VitalSample? hr;
+    VitalSample? resting;
     HrvSample? hrv;
     StressReading? stress;
 
@@ -352,7 +371,24 @@ class Vitals {
       final map = Map<String, dynamic>.from(hrJson);
       final value = _asDouble(map['value']);
       if (value != null) {
-        hr = VitalSample(value: value, at: _parseTimestamp(map['at']));
+        hr = VitalSample(
+          value: value,
+          at: _parseTimestamp(map['at']),
+          day: _parseDate(map['day']),
+        );
+      }
+    }
+
+    final restingJson = json['resting'];
+    if (restingJson is Map) {
+      final map = Map<String, dynamic>.from(restingJson);
+      final value = _asDouble(map['value']);
+      if (value != null) {
+        resting = VitalSample(
+          value: value,
+          at: _parseTimestamp(map['at']),
+          day: _parseDate(map['day']),
+        );
       }
     }
 
@@ -381,7 +417,7 @@ class Vitals {
         );
       }
     }
-    return Vitals(hr: hr, hrv: hrv, stress: stress);
+    return Vitals(hr: hr, resting: resting, hrv: hrv, stress: stress);
   }
 }
 

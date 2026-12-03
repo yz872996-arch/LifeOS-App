@@ -171,6 +171,50 @@ void main() {
     }
   });
 
+  testWidgets('今天没有日汇总的生命体征回退到最近一笔样本并标注数据日', (tester) async {
+    final today = DateTime.now();
+    final sampleDay = today.subtract(const Duration(days: 1));
+    String two(int value) => value.toString().padLeft(2, '0');
+    final day = '${sampleDay.year}-${two(sampleDay.month)}-${two(sampleDay.day)}';
+
+    final overview = Overview.fromJson({
+      'date': '${today.year}-${two(today.month)}-${two(today.day)}',
+      'is_today': true,
+      'energy': {'target_kcal': 2050, 'intake': 1460, 'burned': 320},
+      'sleep': {'hours': 7.4},
+      'water_ml': 1400,
+      'metrics': [
+        {'key': 'steps', 'label': '步数', 'value': 6842, 'unit': '步'},
+      ],
+      'vitals': {
+        'hr': {'value': 68, 'at': '$day 17:53', 'day': day},
+        'resting': {'value': 54, 'at': '$day 20:11', 'day': day},
+        'hrv': {
+          'value': 80.28,
+          'at': '$day 20:11',
+          'day': day,
+          'median': 55.56,
+        },
+      },
+    });
+
+    await tester.pumpWidget(
+      _host(SizedBox(width: 900, child: MetricGrid(
+        overview: overview,
+        showVitals: true,
+      ))),
+    );
+    await tester.pump();
+
+    expect(find.text('68'), findsOneWidget);
+    expect(find.text('54'), findsOneWidget);
+    expect(
+      find.text('${sampleDay.month}-${two(sampleDay.day)} 的数据'),
+      findsNWidgets(2),
+    );
+    expect(find.text('今日与近期都没有心率'), findsNothing);
+  });
+
   testWidgets('有 HRV 时状态卡显示数值', (tester) async {
     await tester.pumpWidget(
       _host(TodayStatusCard(overview: _overview(hrv: 62))),

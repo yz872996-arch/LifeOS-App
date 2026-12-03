@@ -19,10 +19,12 @@ class DayOverride {
     this.burned,
     this.sleepHours,
     this.waterMl,
+    this.metricValues = const {},
     required this.baseIntake,
     required this.baseBurned,
     required this.baseSleepHours,
     required this.baseWaterMl,
+    this.baseMetrics = const {},
     this.locked = false,
   });
 
@@ -30,6 +32,9 @@ class DayOverride {
   final double? burned;
   final double? sleepHours;
   final int? waterMl;
+
+  /// 单张指标卡的手动修正，键是服务端指标名（steps / avg_hr / hrv …）。
+  final Map<String, double> metricValues;
   final bool locked;
 
   final double baseIntake;
@@ -37,12 +42,16 @@ class DayOverride {
   final double? baseSleepHours;
   final int baseWaterMl;
 
+  /// 编辑当时的服务端原值，用来判断这条修正是否已经过时。
+  final Map<String, double?> baseMetrics;
+
   bool get isEmpty =>
       !locked &&
       intake == null &&
       burned == null &&
       sleepHours == null &&
-      waterMl == null;
+      waterMl == null &&
+      metricValues.isEmpty;
 
   factory DayOverride.fromOverview(
     Overview overview, {
@@ -50,6 +59,8 @@ class DayOverride {
     double? burned,
     double? sleepHours,
     int? waterMl,
+    Map<String, double> metricValues = const {},
+    Map<String, double?> baseMetrics = const {},
     bool locked = false,
   }) {
     return DayOverride(
@@ -57,11 +68,13 @@ class DayOverride {
       burned: burned,
       sleepHours: sleepHours,
       waterMl: waterMl,
+      metricValues: metricValues,
       locked: locked,
       baseIntake: overview.energy.intake,
       baseBurned: overview.energy.burned,
       baseSleepHours: overview.sleep.hours,
       baseWaterMl: overview.waterMl,
+      baseMetrics: baseMetrics,
     );
   }
 
@@ -70,17 +83,32 @@ class DayOverride {
     double? burned,
     double? sleepHours,
     int? waterMl,
+    Map<String, double>? metricValues,
+    Map<String, double?>? baseMetrics,
     bool? locked,
     bool clearIntake = false,
     bool clearBurned = false,
     bool clearSleep = false,
     bool clearWater = false,
+    Set<String> clearMetricKeys = const {},
   }) {
+    final nextMetrics = Map<String, double>.from(
+      metricValues ?? this.metricValues,
+    );
+    final nextBases = Map<String, double?>.from(
+      baseMetrics ?? this.baseMetrics,
+    );
+    for (final key in clearMetricKeys) {
+      nextMetrics.remove(key);
+      nextBases.remove(key);
+    }
     return DayOverride(
       intake: clearIntake ? null : (intake ?? this.intake),
       burned: clearBurned ? null : (burned ?? this.burned),
       sleepHours: clearSleep ? null : (sleepHours ?? this.sleepHours),
       waterMl: clearWater ? null : (waterMl ?? this.waterMl),
+      metricValues: nextMetrics,
+      baseMetrics: nextBases,
       locked: locked ?? this.locked,
       baseIntake: baseIntake,
       baseBurned: baseBurned,
@@ -96,6 +124,9 @@ class DayOverride {
     if (overview.energy.burned != baseBurned) return true;
     if (overview.sleep.hours != baseSleepHours) return true;
     if (overview.waterMl != baseWaterMl) return true;
+    for (final entry in baseMetrics.entries) {
+      if (_metricValue(overview, entry.key) != entry.value) return true;
+    }
     return false;
   }
 
@@ -104,6 +135,8 @@ class DayOverride {
     'burned': burned,
     'sleep': sleepHours,
     'water': waterMl,
+    'metrics': metricValues,
+    'base_metrics': baseMetrics,
     'locked': locked,
     'base_intake': baseIntake,
     'base_burned': baseBurned,
@@ -119,6 +152,8 @@ class DayOverride {
       burned: d(json['burned']),
       sleepHours: d(json['sleep']),
       waterMl: i(json['water']),
+      metricValues: _metricMap(json['metrics']),
+      baseMetrics: _baseMetricMap(json['base_metrics']),
       locked: json['locked'] == true,
       baseIntake: d(json['base_intake']) ?? 0,
       baseBurned: d(json['base_burned']) ?? 0,
@@ -135,6 +170,8 @@ Overview applyDayOverride(Overview overview, DayOverride? override) {
   final intake = override.intake ?? energy.intake;
   final burned = override.burned ?? energy.burned;
   final target = energy.targetKcal;
+  final metrics = _patchMetrics(overview.metrics, override.metricValues);
+  final vitals = _patchVitals(overview.vitals, override.metricValues);
   return Overview(
     date: overview.date,
     isToday: overview.isToday,
@@ -161,13 +198,122 @@ Overview applyDayOverride(Overview overview, DayOverride? override) {
     workouts: overview.workouts,
     expenses: overview.expenses,
     money: overview.money,
-    metrics: overview.metrics,
+    metrics: metrics,
     hasRecentHrv24h: overview.hasRecentHrv24h,
-    vitals: overview.vitals,
+    vitals: vitals,
     advice: (override.intake != null || override.burned != null)
         ? null
         : overview.advice,
   );
+}
+
+const Map<String, (String, String)> _metricDefaults = {
+  'steps': ('步数', '步'),
+  'avg_hr': ('心率', 'bpm'),
+  'resting_hr': ('静息心率', 'bpm'),
+  'hrv': ('HRV', 'ms'),
+  'weight_kg': ('体重', 'kg'),
+  'sleep_hours': ('睡眠', 'h'),
+};
+
+double? _metricValue(Overview overview, String key) {
+  for (final metric in overview.metrics) {
+    if (metric.key == key) return metric.value;
+  }
+  return null;
+}
+
+List<Metric> _patchMetrics(
+  List<Metric> source,
+  Map<String, double> values,
+) {
+  if (values.isEmpty) return source;
+  final out = <Metric>[];
+  final seen = <String>{};
+  for (final metric in source) {
+    seen.add(metric.key);
+    final value = values[metric.key];
+    out.add(
+      value == null
+          ? metric
+          : Metric(
+              key: metric.key,
+              label: metric.label,
+              value: value,
+              unit: metric.unit,
+            ),
+    );
+  }
+  for (final entry in values.entries) {
+    if (seen.contains(entry.key)) continue;
+    final defaults = _metricDefaults[entry.key];
+    out.add(
+      Metric(
+        key: entry.key,
+        label: defaults?.$1 ?? entry.key,
+        value: entry.value,
+        unit: defaults?.$2 ?? '',
+      ),
+    );
+  }
+  return List.unmodifiable(out);
+}
+
+Vitals _patchVitals(Vitals vitals, Map<String, double> values) {
+  if (values.isEmpty) return vitals;
+  var next = vitals;
+  final hr = values['avg_hr'];
+  if (hr != null) next = next.copyWith(hr: VitalSample(value: hr));
+  final resting = values['resting_hr'];
+  if (resting != null) {
+    next = next.copyWith(resting: VitalSample(value: resting));
+  }
+  final hrvValue = values['hrv'];
+  if (hrvValue != null) {
+    final median = vitals.hrv?.median;
+    next = next.copyWith(
+      hrv: HrvSample(value: hrvValue, median: median),
+      stress: _stressFrom(hrvValue, median),
+    );
+  }
+  return next;
+}
+
+/// 与后端 `_stress_from_hrv` 同一口径：HRV 相对个人 30 天中位数的偏离。
+const List<(int, String)> _stressLabels = [
+  (30, '很放松'),
+  (45, '放松'),
+  (60, '正常'),
+  (75, '偏高'),
+  (101, '偏高明显'),
+];
+
+StressReading? _stressFrom(double hrv, double? median) {
+  if (median == null || median <= 0) return null;
+  final ratio = hrv / median;
+  final score = (50 * (1 + (1 - ratio))).round().clamp(5, 95);
+  for (final (limit, label) in _stressLabels) {
+    if (score < limit) return StressReading(score: score, label: label);
+  }
+  return null;
+}
+
+Map<String, double> _metricMap(dynamic raw) {
+  if (raw is! Map) return const {};
+  final out = <String, double>{};
+  raw.forEach((key, value) {
+    if (value is num) out[key.toString()] = value.toDouble();
+  });
+  return out;
+}
+
+Map<String, double?> _baseMetricMap(dynamic raw) {
+  if (raw is! Map) return const {};
+  final out = <String, double?>{};
+  raw.forEach((key, value) {
+    out[key.toString()] = value is num ? value.toDouble() : null;
+  });
+  return out;
 }
 
 final dayOverrideProvider =

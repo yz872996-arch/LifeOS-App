@@ -367,8 +367,13 @@ void main() {
     await tester.longPress(find.text('步数'));
     await tester.pumpAndSettle();
 
-    expect(find.text('修正这一天的数据'), findsOneWidget);
+    // 长按只改这一张卡；整天编辑从弹层底部进入。
+    expect(find.text('修改「步数」'), findsOneWidget);
     expect(find.byType(DetailScaffold), findsNothing);
+
+    await tester.tap(find.text('修改一整天的数据'));
+    await tester.pumpAndSettle();
+    expect(find.text('修正这一天的数据'), findsOneWidget);
   });
 
   testWidgets('指标详情推到根 Navigator，避免双层导航栏', (tester) async {
