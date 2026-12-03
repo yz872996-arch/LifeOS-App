@@ -333,7 +333,11 @@ class DayOverrideController extends Notifier<Map<String, DayOverride>> {
     return const {};
   }
 
-  String _keyFor(String scope) => '$_keyPrefix.${Uri.encodeComponent(scope)}';
+  /// 退出登录时按作用域清理存储要用同一份拼法。
+  static String storageKey(String scope) =>
+      '$_keyPrefix.${Uri.encodeComponent(scope)}';
+
+  String _keyFor(String scope) => storageKey(scope);
 
   Future<void> _load(String scope) async {
     final generation = ++_loadGeneration;

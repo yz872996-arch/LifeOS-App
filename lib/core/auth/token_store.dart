@@ -29,6 +29,16 @@ abstract interface class SecureKeyValueStore {
   Future<void> delete(String key);
 }
 
+/// 落盘令牌删不掉时抛出，避免“界面已退出、冷启动又登回来”。
+class TokenClearFailure implements Exception {
+  const TokenClearFailure(this.message);
+
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
 class FlutterSecureKeyValueStore implements SecureKeyValueStore {
   const FlutterSecureKeyValueStore(this._storage);
 
@@ -178,16 +188,26 @@ class TokenStore {
   }
 
   Future<void> clearToken() async {
+    const keys = [_tokenKey, _labelKey, _platformKey, _userKey, _familyKey];
+    for (final key in keys) {
+      await _delete(key);
+    }
+    // 删除失败在 _delete 里只打日志；这里回读一次，删不干净就当退出失败。
+    String? leftover;
+    try {
+      leftover = await _storage.read(_tokenKey);
+    } catch (error) {
+      debugPrint('[token_store] 校验删除结果失败: $error');
+      leftover = 'unreadable';
+    }
+    if (leftover != null && leftover.isNotEmpty) {
+      throw const TokenClearFailure('本机登录凭证没能删除，请重启 App 后再退出');
+    }
     _token = null;
     _label = null;
     _platform = null;
     _userJson = null;
     _familyJson = null;
-    await _delete(_tokenKey);
-    await _delete(_labelKey);
-    await _delete(_platformKey);
-    await _delete(_userKey);
-    await _delete(_familyKey);
   }
 
   Future<String?> _read(String key) async {

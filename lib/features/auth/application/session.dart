@@ -12,6 +12,7 @@ import '../../../core/platform/device_info.dart';
 import '../data/auth_repository.dart';
 import '../domain/device.dart';
 import '../domain/user_profile.dart';
+import 'scope_storage.dart';
 
 final sessionProvider = AsyncNotifierProvider<SessionController, SessionState>(
   SessionController.new,
@@ -382,9 +383,11 @@ class SessionController extends AsyncNotifier<SessionState> {
     }
   }
 
-  Future<void> signOut() async {
+  /// 返回 null 表示退出成功；返回文字表示本地凭证删不掉，界面要提示。
+  Future<String?> signOut() async {
     _generation++;
     final current = state.value;
+    final scope = ref.read(accountScopeProvider);
     if (current != null && current.signedIn) {
       try {
         await ref.read(authRepositoryProvider).revoke();
@@ -392,16 +395,30 @@ class SessionController extends AsyncNotifier<SessionState> {
         // 离线或令牌已失效时，本地退出优先。
       }
     }
-    await ref.read(tokenStoreProvider).clearToken();
+    try {
+      await ref.read(tokenStoreProvider).clearToken();
+    } on TokenClearFailure catch (failure) {
+      // 磁盘上的令牌没删掉：保持已登录，免得冷启动又“自动登录”。
+      return failure.message;
+    }
+    await clearAccountLocalData(scope);
     ref.read(accountScopeProvider.notifier).refresh();
     state = const AsyncData(SessionState.signedOut());
+    return null;
   }
 
   Future<void> handleUnauthorized() async {
     _generation++;
     final current = state.value;
     if (current != null && !current.signedIn) return;
-    await ref.read(tokenStoreProvider).clearToken();
+    final scope = ref.read(accountScopeProvider);
+    try {
+      await ref.read(tokenStoreProvider).clearToken();
+    } on TokenClearFailure catch (failure) {
+      // 服务端已经拒绝这个令牌，内存里照样登出；残留的旧令牌下次会被 401 再清一次。
+      debugPrint('[session] 清理令牌失败: ${failure.message}');
+    }
+    await clearAccountLocalData(scope);
     ref.read(accountScopeProvider.notifier).refresh();
     state = const AsyncData(SessionState.signedOut(notice: '登录已失效，请重新登录'));
   }

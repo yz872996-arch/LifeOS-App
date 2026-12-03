@@ -1,7 +1,9 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../core/api/api_failure.dart';
+import '../../../core/auth/token_store.dart';
 import '../../../core/platform/phone_health.dart';
 import '../data/phone_health_repository.dart';
 
@@ -40,12 +42,27 @@ class PhoneHealthState {
 }
 
 class PhoneHealthController extends AsyncNotifier<PhoneHealthState> {
+  /// 采集开关是设备级的；记住它属于哪个账号，换号后不自动继承。
+  static const _ownerKey = 'lifeos.phone_health.owner_scope';
+
   @override
   Future<PhoneHealthState> build() async {
+    ref.watch(accountScopeProvider);
     ref.keepAlive();
-    return PhoneHealthState(
-      status: await ref.read(phoneHealthRepositoryProvider).status(),
-    );
+    final status = await ref.read(phoneHealthRepositoryProvider).status();
+    if (status.enabled) {
+      final prefs = await SharedPreferences.getInstance();
+      // 升级到这一版之前没有归属记录：认给当前登录的账号一次。
+      if (prefs.getString(_ownerKey) == null) {
+        await prefs.setString(_ownerKey, ref.read(accountScopeProvider));
+      }
+    }
+    return PhoneHealthState(status: status);
+  }
+
+  Future<bool> _ownedByCurrentAccount() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getString(_ownerKey) == ref.read(accountScopeProvider);
   }
 
   Future<String?> enable() async {
@@ -58,6 +75,8 @@ class PhoneHealthController extends AsyncNotifier<PhoneHealthState> {
         ),
       );
       if (status.enabled) {
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setString(_ownerKey, ref.read(accountScopeProvider));
         await syncNow(silent: true);
       }
       return null;
@@ -73,6 +92,8 @@ class PhoneHealthController extends AsyncNotifier<PhoneHealthState> {
   Future<String?> disable() async {
     try {
       final status = await ref.read(phoneHealthRepositoryProvider).disable();
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove(_ownerKey);
       state = AsyncData(PhoneHealthState(status: status, notice: '手机采集已停止'));
       return null;
     } catch (error) {
@@ -104,6 +125,8 @@ class PhoneHealthController extends AsyncNotifier<PhoneHealthState> {
   Future<bool> syncIfEnabled() async {
     final value = state.value ?? await future;
     if (!value.status.enabled) return false;
+    // 设备级开关不属于当前账号时，绝不把这部手机的健康数据推给新账号。
+    if (!await _ownedByCurrentAccount()) return false;
     // 进程被系统回收后，前台服务不一定已经重新跑起来；这里顺手补启动。
     if (value.status.platform == 'android' &&
         !value.status.running &&

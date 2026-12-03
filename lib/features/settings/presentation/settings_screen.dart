@@ -163,7 +163,12 @@ class SettingsScreen extends ConsumerWidget {
       ),
     );
     if (confirmed == true) {
-      await ref.read(sessionProvider.notifier).signOut();
+      final error = await ref.read(sessionProvider.notifier).signOut();
+      if (error != null && context.mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(error)));
+      }
     }
   }
 }

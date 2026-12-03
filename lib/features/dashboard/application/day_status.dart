@@ -83,5 +83,9 @@ class DayStatusController extends Notifier<DayStatus?> {
     }
   }
 
-  String _keyFor(String scope) => '$_key.${Uri.encodeComponent(scope)}';
+  /// 退出登录时按作用域清理存储要用同一份拼法。
+  static String storageKey(String scope) =>
+      '$_key.${Uri.encodeComponent(scope)}';
+
+  String _keyFor(String scope) => storageKey(scope);
 }

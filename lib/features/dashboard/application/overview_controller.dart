@@ -20,6 +20,8 @@ final selectedDayProvider = NotifierProvider<SelectedDayController, DateTime?>(
 class SelectedDayController extends Notifier<DateTime?> {
   @override
   DateTime? build() {
+    // 换账号就回到今天，别把上一个账号选的历史日期带过来。
+    ref.watch(accountScopeProvider);
     ref.keepAlive();
     return null;
   }
@@ -80,6 +82,8 @@ class OverviewController extends AsyncNotifier<Overview> {
 
   @override
   FutureOr<Overview> build() {
+    // 账号切换必须重新取数，否则 B 登录后首屏会先看到 A 的睡眠/心率/支出。
+    ref.watch(accountScopeProvider);
     _generation++;
     final day = ref.watch(selectedDayProvider);
     final generation = _generation;

@@ -8,6 +8,7 @@ import '../core/theme/app_theme.dart';
 import '../core/ui/liquid_glass.dart';
 import '../core/ui/motion.dart';
 import '../features/auth/application/session.dart';
+import '../features/auth/application/scope_storage.dart';
 import '../features/appearance/application/backdrop_settings.dart';
 import '../features/dashboard/application/data_freshness.dart';
 import '../features/dashboard/application/overview_controller.dart';
@@ -99,6 +100,10 @@ class _LifeOsAppState extends ConsumerState<LifeOsApp>
     ref.listen<String>(accountScopeProvider, (previous, next) {
       if (previous != null && previous != next) {
         unawaited(ref.read(overviewCacheProvider).clearScope(previous));
+        unawaited(clearAccountLocalData(previous));
+        // 内存里的概览和选中日期都属于旧账号，一起丢掉。
+        ref.invalidate(overviewProvider);
+        ref.invalidate(selectedDayProvider);
         ref.read(lastSyncedAtProvider.notifier).reset();
       }
     });

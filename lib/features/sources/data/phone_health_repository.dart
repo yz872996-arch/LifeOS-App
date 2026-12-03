@@ -20,6 +20,10 @@ class PhoneHealthRepository {
 
   static const _syncPrefix = 'lifeos.phone_health.synced.v2.';
 
+  /// 退出登录时按作用域清理存储要用同一份前缀。
+  static String syncPrefixFor(String scope) =>
+      '$_syncPrefix${Uri.encodeComponent(scope)}.';
+
   final Ref _ref;
 
   PhoneHealthBridge get _bridge => _ref.read(phoneHealthBridgeProvider);
@@ -81,8 +85,7 @@ class PhoneHealthRepository {
 }
 
 String phoneHealthSyncKey(String accountScope, String day) =>
-    '${PhoneHealthRepository._syncPrefix}'
-    '${Uri.encodeComponent(accountScope)}.$day';
+    '${PhoneHealthRepository.syncPrefixFor(accountScope)}$day';
 
 class PhoneHealthSyncResult {
   const PhoneHealthSyncResult({
