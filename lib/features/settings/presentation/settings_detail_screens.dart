@@ -491,10 +491,7 @@ class _CityDialogState extends State<_CityDialog> {
             controller: _controller,
             autofocus: true,
             textInputAction: TextInputAction.done,
-            decoration: InputDecoration(
-              hintText: '例如 苏州',
-              errorText: _error,
-            ),
+            decoration: InputDecoration(hintText: '例如 苏州', errorText: _error),
             onSubmitted: (_) => _submit(),
           ),
           const SizedBox(height: 8),

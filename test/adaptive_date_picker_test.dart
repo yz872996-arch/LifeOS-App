@@ -58,10 +58,7 @@ void main() {
   testWidgets('iOS 使用苹果风格日历网格并可选择日期', (tester) async {
     DateTime? picked;
     await tester.pumpWidget(
-      host(
-        platform: TargetPlatform.iOS,
-        onPicked: (value) => picked = value,
-      ),
+      host(platform: TargetPlatform.iOS, onPicked: (value) => picked = value),
     );
 
     await tester.tap(find.text('打开'));
@@ -82,10 +79,7 @@ void main() {
   testWidgets('iOS 日历可以切换月份', (tester) async {
     DateTime? picked;
     await tester.pumpWidget(
-      host(
-        platform: TargetPlatform.iOS,
-        onPicked: (value) => picked = value,
-      ),
+      host(platform: TargetPlatform.iOS, onPicked: (value) => picked = value),
     );
 
     await tester.tap(find.text('打开'));

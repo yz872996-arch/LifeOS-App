@@ -34,6 +34,12 @@ class _LifeOsAppState extends ConsumerState<LifeOsApp>
     super.initState();
     _lastOverviewRefreshAt = DateTime.now();
     WidgetsBinding.instance.addObserver(this);
+    // 冷启动也走一次「同步 + 刷新」：缓存先上屏，网络结果到了再替换，
+    // 用户能看到顶部的刷新动画，而不是盯着一个看起来没动静的页面。
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      unawaited(_syncThenRefresh(true));
+    });
   }
 
   @override
@@ -61,18 +67,27 @@ class _LifeOsAppState extends ConsumerState<LifeOsApp>
   Future<void> _syncThenRefresh(bool shouldRefresh) async {
     final session = ref.read(sessionProvider).value;
     if (session?.signedIn != true) return;
+    // 先把概览拉下来再推手机数据：健康采集要读系统库、可能要几秒，
+    // 挡在前面会让整个首页白等；推送成功后如果确实有新数据再补一次刷新。
+    if (shouldRefresh) _refreshOverview();
+    var pushed = false;
     try {
-      await ref.read(phoneHealthProvider.notifier).syncIfEnabled();
+      pushed = await ref.read(phoneHealthProvider.notifier).syncIfEnabled();
     } catch (_) {
       // 平台不支持、或用户没开手机采集：静默跳过，别打断首页。
     }
-    if (shouldRefresh) _refreshOverview();
+    if (pushed) {
+      // 即使回前台还没到自动刷新节流时间，只要手机真的推了新数据就必须取一次；
+      // force 会绕开上一轮仍在途的请求，避免读到推送前的旧快照。
+      _lastOverviewRefreshAt = DateTime.now();
+      _refreshOverview(force: true);
+    }
   }
 
-  void _refreshOverview() {
+  void _refreshOverview({bool force = false}) {
     final session = ref.read(sessionProvider).value;
     if (session?.signedIn != true) return;
-    unawaited(ref.read(overviewProvider.notifier).refresh());
+    unawaited(ref.read(overviewProvider.notifier).refresh(force: force));
   }
 
   @override

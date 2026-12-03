@@ -131,10 +131,8 @@ class SettingsScreen extends ConsumerWidget {
                   Center(
                     child: Text(
                       'LifeOS $kAppVersion · 构建 $kBuildSha',
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        color: t.textMuted,
-                        fontSize: 11,
-                      ),
+                      style: Theme.of(context).textTheme.bodySmall
+                          ?.copyWith(color: t.textMuted, fontSize: 11),
                     ),
                   ),
                 ],

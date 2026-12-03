@@ -22,11 +22,13 @@ class ChatRepository implements ChatDataSource {
 
   @override
   Future<ChatReply> send(String message, {required String requestId}) async {
-    final json = await _ref.read(apiClientProvider).postJson(
-      '/api/chat',
-      data: {'message': message, 'request_id': requestId},
-      receiveTimeout: const Duration(seconds: 60),
-    );
+    final json = await _ref
+        .read(apiClientProvider)
+        .postJson(
+          '/api/chat',
+          data: {'message': message, 'request_id': requestId},
+          receiveTimeout: const Duration(seconds: 60),
+        );
     return ChatReply.fromJson(json);
   }
 }
@@ -40,4 +42,3 @@ String newChatRequestId([Random? random]) {
   ).join();
   return 'chat-${DateTime.now().microsecondsSinceEpoch}-$suffix';
 }
-

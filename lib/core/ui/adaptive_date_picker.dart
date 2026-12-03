@@ -337,12 +337,7 @@ class _MonthGrid extends StatelessWidget {
     );
   }
 
-  Widget _buildCell(
-    AppTokens t,
-    DateTime today,
-    int day,
-    int daysInMonth,
-  ) {
+  Widget _buildCell(AppTokens t, DateTime today, int day, int daysInMonth) {
     if (day < 1 || day > daysInMonth) return const SizedBox.shrink();
     final date = DateTime(month.year, month.month, day);
     final enabled = !date.isBefore(firstDate) && !date.isAfter(lastDate);

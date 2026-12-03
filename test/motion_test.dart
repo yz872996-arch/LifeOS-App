@@ -7,6 +7,31 @@ import 'package:lifeos_app/core/ui/motion.dart';
 import 'package:material_ui/material_ui.dart';
 
 void main() {
+  testWidgets('程序化刷新时显示正在更新状态', (tester) async {
+    Widget indicator({required bool refreshing}) {
+      return MaterialApp(
+        theme: AppTheme.light(),
+        home: Scaffold(
+          body: LifeRefreshIndicator(
+            refreshing: refreshing,
+            showRefreshingLabel: true,
+            semanticLabel: '正在更新数据',
+            onRefresh: () async {},
+            child: ListView(children: const [SizedBox(height: 600)]),
+          ),
+        ),
+      );
+    }
+
+    await tester.pumpWidget(indicator(refreshing: true));
+    await tester.pump();
+    expect(find.text('正在更新数据'), findsOneWidget);
+
+    await tester.pumpWidget(indicator(refreshing: false));
+    await tester.pumpAndSettle();
+    expect(find.text('正在更新数据'), findsNothing);
+  });
+
   testWidgets('scroll reveal keeps content in the tree and settles', (
     tester,
   ) async {

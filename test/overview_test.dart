@@ -134,4 +134,40 @@ void main() {
     });
     expect(overview.money.dailyLimit, 150);
   });
+
+  test('overview 解析按时间生成的建议', () {
+    final overview = Overview.fromJson({
+      'date': '2026-12-03',
+      'is_today': true,
+      'advice': {'text': '午饭还没记，正常吃，饭后走一走', 'tone': 'info', 'slot': 'noon'},
+    });
+
+    expect(overview.advice?.text, '午饭还没记，正常吃，饭后走一走');
+    expect(overview.advice?.tone, 'info');
+    expect(overview.advice?.slot, 'noon');
+  });
+
+  test('旧版后端没有建议时保持兼容', () {
+    final overview = Overview.fromJson({
+      'date': '2026-12-03',
+      'energy': {'intake': 0, 'burned': 0},
+    });
+
+    expect(overview.advice, isNull);
+  });
+
+  test('手动修正能量后不继续显示旧建议', () {
+    final overview = Overview.fromJson({
+      'date': '2026-12-03',
+      'is_today': true,
+      'energy': {'intake': 1200, 'burned': 200},
+      'advice': {'text': '摄入没有超过运动消耗', 'tone': 'good', 'slot': 'evening'},
+    });
+    final result = applyDayOverride(
+      overview,
+      DayOverride.fromOverview(overview, intake: 1800),
+    );
+
+    expect(result.advice, isNull);
+  });
 }

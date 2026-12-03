@@ -50,7 +50,6 @@ final overviewTrendProvider = FutureProvider.autoDispose<List<Overview>>((
   ref,
 ) async {
   ref.watch(accountScopeProvider);
-  ref.watch(overviewProvider.select((value) => value.value));
   final end = ref.watch(selectedDayProvider) ?? DateTime.now();
   final repository = ref.read(dashboardRepositoryProvider);
   try {
@@ -71,7 +70,13 @@ class OverviewRefreshingController extends Notifier<bool> {
 }
 
 class OverviewController extends AsyncNotifier<Overview> {
+  static const _minimumRefreshPulse = Duration(milliseconds: 420);
+
   int _generation = 0;
+  Future<_OverviewLoadOutcome>? _inFlight;
+  int? _inFlightGeneration;
+  DateTime? _refreshingSince;
+  Timer? _refreshingHide;
 
   @override
   FutureOr<Overview> build() {
@@ -90,7 +95,9 @@ class OverviewController extends AsyncNotifier<Overview> {
           ref.read(lastSyncedAtProvider.notifier).seed(cachedAt);
         });
       }
-      unawaited(_applyOutcome(_capture(_load(day, fresh: true)), generation));
+      unawaited(
+        _applyOutcome(_fetch(day, generation, fresh: true), generation),
+      );
       return immediate;
     }
     return _loadFirst(day, generation);
@@ -98,7 +105,7 @@ class OverviewController extends AsyncNotifier<Overview> {
 
   Future<Overview> _loadFirst(DateTime? day, int generation) async {
     // 网络先出发，磁盘缓存并行读；缓存若先到仍可抢在首帧展示。
-    final network = _capture(_load(day));
+    final network = _fetch(day, generation, fresh: false);
     final cached = await ref
         .read(dashboardRepositoryProvider)
         .cachedOverview(day: day);
@@ -123,6 +130,60 @@ class OverviewController extends AsyncNotifier<Overview> {
     }
     AppStartupDiagnostics.markDataReady();
     return value;
+  }
+
+  /// 同一轮加载只保留一个网络请求，冷启动刷新会复用它而不是再发一遍。
+  Future<_OverviewLoadOutcome> _fetch(
+    DateTime? day,
+    int generation, {
+    required bool fresh,
+  }) {
+    final active = _inFlight;
+    if (active != null && _inFlightGeneration == generation) return active;
+    final pending = _capture(_load(day, fresh: fresh));
+    _inFlight = pending;
+    _inFlightGeneration = generation;
+    _setRefreshing(generation, true);
+    unawaited(
+      pending.whenComplete(() {
+        if (identical(_inFlight, pending)) {
+          _inFlight = null;
+          _inFlightGeneration = null;
+        }
+        _setRefreshing(generation, false);
+      }),
+    );
+    return pending;
+  }
+
+  void _setRefreshing(int generation, bool value) {
+    // build() 期间不能改别的 provider，状态切换推迟到当前帧之后。
+    scheduleMicrotask(() {
+      if (!ref.mounted || generation != _generation) return;
+      final refreshing = ref.read(overviewRefreshingProvider.notifier);
+      _refreshingHide?.cancel();
+      if (value) {
+        _refreshingSince = DateTime.now();
+        refreshing.set(true);
+        return;
+      }
+      final shownAt = _refreshingSince;
+      final elapsed = shownAt == null
+          ? _minimumRefreshPulse
+          : DateTime.now().difference(shownAt);
+      final remaining = _minimumRefreshPulse - elapsed;
+      if (remaining <= Duration.zero) {
+        _refreshingSince = null;
+        refreshing.set(false);
+        return;
+      }
+      // 数据已经换了，只让状态提示再停留一小会儿，避免快网下一闪而过。
+      _refreshingHide = Timer(remaining, () {
+        if (!ref.mounted || generation != _generation) return;
+        _refreshingSince = null;
+        ref.read(overviewRefreshingProvider.notifier).set(false);
+      });
+    });
   }
 
   Future<_OverviewLoadOutcome> _capture(Future<Overview> future) async {
@@ -154,40 +215,44 @@ class OverviewController extends AsyncNotifier<Overview> {
   }
 
   /// 手动刷新：成功返回 null，失败返回可以直接展示给用户的原因。
-  Future<String?> refresh() async {
+  Future<String?> refresh({bool force = false}) async {
+    final active = _inFlight;
+    if (!force && active != null && _inFlightGeneration == _generation) {
+      final outcome = await active;
+      return _applyRefreshOutcome(outcome, _generation);
+    }
     final generation = ++_generation;
     final day = ref.read(selectedDayProvider);
-    final refreshing = ref.read(overviewRefreshingProvider.notifier);
-    refreshing.set(true);
-    try {
-      final next = await _load(day, fresh: true);
-      if (!ref.mounted || generation != _generation) return null;
-      state = AsyncData(next);
+    final outcome = await _fetch(day, generation, fresh: true);
+    return _applyRefreshOutcome(outcome, generation);
+  }
+
+  String? _applyRefreshOutcome(_OverviewLoadOutcome outcome, int generation) {
+    if (!ref.mounted || generation != _generation) return null;
+    final value = outcome.value;
+    if (value != null) {
+      state = AsyncData(value);
       AppStartupDiagnostics.markDataReady();
       ref.read(sessionProvider.notifier).clearConnectivityNotice();
       ref.invalidate(dailyBudgetProvider);
       return null;
-    } on ApiFailure catch (failure, stackTrace) {
+    }
+    final error = outcome.error;
+    final stackTrace = outcome.stackTrace ?? StackTrace.current;
+    if (error is ApiFailure) {
       // 401 会清空会话并回到登录页，先给出明确原因。
-      if (failure.isUnauthorized) return '登录已失效，请重新登录';
-      if (!ref.mounted || generation != _generation) return null;
-      if (state.value == null) {
-        state = AsyncError(failure, stackTrace);
-      } else {
-        ref
-            .read(sessionProvider.notifier)
-            .setConnectivityNotice(failure.message);
-      }
-      return failure.message;
-    } catch (error, stackTrace) {
-      if (!ref.mounted || generation != _generation) return null;
+      if (error.isUnauthorized) return '登录已失效，请重新登录';
       if (state.value == null) {
         state = AsyncError(error, stackTrace);
+      } else {
+        ref.read(sessionProvider.notifier).setConnectivityNotice(error.message);
       }
-      return '刷新失败，请稍后再试';
-    } finally {
-      if (ref.mounted) refreshing.set(false);
+      return error.message;
     }
+    if (state.value == null && error != null) {
+      state = AsyncError(error, stackTrace);
+    }
+    return '刷新失败，请稍后再试';
   }
 
   Future<Overview> _load(DateTime? day, {bool fresh = false}) async {

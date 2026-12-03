@@ -6,6 +6,7 @@ import 'package:lifeos_app/core/ui/motion.dart';
 import 'package:lifeos_app/features/dashboard/data/dashboard_repository.dart';
 import 'package:lifeos_app/features/dashboard/domain/overview.dart';
 import 'package:lifeos_app/features/dashboard/presentation/overview_widgets.dart';
+import 'package:lifeos_app/features/dashboard/presentation/today_energy_card.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -13,6 +14,8 @@ Overview _overview({
   double? hrv,
   double burnTarget = 500,
   double waterTarget = 2000,
+  String? adviceText,
+  String adviceTone = 'info',
 }) => Overview.fromJson({
   'date': '2026-12-02',
   'is_today': true,
@@ -27,6 +30,8 @@ Overview _overview({
   'water_ml': 1400,
   'money': {'spent_today': 34, 'spent_month': 1286},
   'has_recent_hrv_24h': hrv != null,
+  if (adviceText != null)
+    'advice': {'text': adviceText, 'tone': adviceTone, 'slot': 'evening'},
   'metrics': [
     {'key': 'steps', 'label': '步数', 'value': 6842, 'unit': '步'},
     if (hrv != null)
@@ -65,6 +70,24 @@ void main() {
     expect(find.text('步数'), findsOneWidget);
     expect(find.text('6,842步'), findsOneWidget);
     expect(find.byType(SpringPressable), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('今日能量卡圆环显示按时间生成的建议', (tester) async {
+    await tester.pumpWidget(
+      _host(
+        TodayEnergyCard(
+          overview: _overview(
+            adviceText: '今天吃得太多了，晚上散散步',
+            adviceTone: 'danger',
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('今天吃得太多了，晚上散散步'), findsOneWidget);
+    expect(find.text('1,460 > 320'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

@@ -15,6 +15,7 @@ import '../application/day_override.dart';
 import '../application/overview_controller.dart';
 import '../domain/overview.dart';
 import 'overview_widgets.dart';
+import 'today_energy_card.dart';
 
 /// 日期标题的点击入口，桌面与移动布局共用。
 const Key dayPickerTriggerKey = Key('day-picker-trigger');
@@ -38,6 +39,8 @@ class OverviewScreen extends ConsumerWidget {
     return LifeRefreshIndicator(
       refreshing: refreshing,
       top: _refreshBarTop,
+      showRefreshingLabel: overviewAsync.hasValue,
+      semanticLabel: '正在更新数据',
       onRefresh: () => _refreshFromPull(context, ref),
       child: overviewAsync.when(
         loading: () => const _ScrollBody(child: _LoadingView()),
@@ -278,7 +281,10 @@ class _OverviewBody extends ConsumerWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              StatusBudgetRow(overview: overview),
+              TodayEnergyCard(
+                overview: overview,
+                onEdit: () => _openDayEditor(context, ref, overview),
+              ),
               const SizedBox(height: AppSpacing.lg),
               MetricGrid(
                 overview: overview,
@@ -286,6 +292,7 @@ class _OverviewBody extends ConsumerWidget {
                     ref.watch(overviewTrendProvider).value ??
                     const <Overview>[],
                 onEdit: () => _openDayEditor(context, ref, overview),
+                showVitals: true,
               ),
             ],
           ),

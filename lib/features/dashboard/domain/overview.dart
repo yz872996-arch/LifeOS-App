@@ -31,6 +31,8 @@ class Overview {
     required this.money,
     required this.metrics,
     this.hasRecentHrv24h = false,
+    this.vitals = const Vitals(),
+    this.advice,
   });
 
   final DateTime date;
@@ -46,6 +48,8 @@ class Overview {
   final MoneySummary money;
   final List<Metric> metrics;
   final bool hasRecentHrv24h;
+  final Vitals vitals;
+  final Advice? advice;
 
   bool get isEmpty =>
       meals.isEmpty &&
@@ -80,6 +84,7 @@ class Overview {
       expenses: const [],
       money: const MoneySummary(spentToday: 0, spentMonth: 0),
       metrics: const [],
+      vitals: const Vitals(),
     );
   }
 
@@ -93,6 +98,9 @@ class Overview {
     final moneyJson = json['money'] is Map
         ? Map<String, dynamic>.from(json['money'] as Map)
         : <String, dynamic>{};
+    final vitalsJson = json['vitals'] is Map
+        ? Map<String, dynamic>.from(json['vitals'] as Map)
+        : const <String, dynamic>{};
 
     final date = _asDate(json['date']);
     return Overview(
@@ -142,6 +150,30 @@ class Overview {
           .map((item) => Metric.fromJson(Map<String, dynamic>.from(item)))
           .toList(growable: false),
       hasRecentHrv24h: json['has_recent_hrv_24h'] == true,
+      vitals: Vitals.fromJson(vitalsJson),
+      advice: Advice.tryParse(json['advice']),
+    );
+  }
+}
+
+/// 后端按当前时段、餐次和身体状态生成的一条概览建议。
+class Advice {
+  const Advice({required this.text, required this.tone, required this.slot});
+
+  final String text;
+  final String tone;
+  final String slot;
+
+  static Advice? tryParse(dynamic value) {
+    if (value is! Map) return null;
+    final json = Map<String, dynamic>.from(value);
+    final text = (json['text'] ?? '').toString().trim();
+    if (text.isEmpty) return null;
+    final tone = (json['tone'] ?? 'info').toString().trim();
+    return Advice(
+      text: text,
+      tone: tone.isEmpty ? 'info' : tone,
+      slot: (json['slot'] ?? '').toString(),
     );
   }
 }
@@ -266,6 +298,91 @@ class MoneySummary {
 
   /// 每日支出限额；后端未设置时为 null。
   final double? dailyLimit;
+}
+
+DateTime? _parseTimestamp(dynamic value) {
+  final parsed = DateTime.tryParse((value ?? '').toString().trim());
+  if (parsed == null) return null;
+  return parsed.isUtc ? parsed.toLocal() : parsed;
+}
+
+/// 一条带时间的生命体征样本。
+class VitalSample {
+  const VitalSample({required this.value, this.at});
+
+  final double value;
+  final DateTime? at;
+}
+
+/// HRV 样本，附带个人近 30 天中位数。
+class HrvSample extends VitalSample {
+  const HrvSample({required super.value, super.at, this.median});
+
+  final double? median;
+}
+
+/// 由 HRV 偏离个人基线折算出的压力评估。
+class StressReading {
+  const StressReading({
+    required this.score,
+    required this.label,
+    this.note = '',
+  });
+
+  final int score;
+  final String label;
+  final String note;
+}
+
+/// 概览页顶部的生命体征：最近一次心率、HRV 与压力评估。
+class Vitals {
+  const Vitals({this.hr, this.hrv, this.stress});
+
+  final VitalSample? hr;
+  final HrvSample? hrv;
+  final StressReading? stress;
+
+  factory Vitals.fromJson(Map<String, dynamic> json) {
+    VitalSample? hr;
+    HrvSample? hrv;
+    StressReading? stress;
+
+    final hrJson = json['hr'];
+    if (hrJson is Map) {
+      final map = Map<String, dynamic>.from(hrJson);
+      final value = _asDouble(map['value']);
+      if (value != null) {
+        hr = VitalSample(value: value, at: _parseTimestamp(map['at']));
+      }
+    }
+
+    final hrvJson = json['hrv'];
+    if (hrvJson is Map) {
+      final map = Map<String, dynamic>.from(hrvJson);
+      final value = _asDouble(map['value']);
+      if (value != null) {
+        hrv = HrvSample(
+          value: value,
+          at: _parseTimestamp(map['at']),
+          median: _asDouble(map['median']),
+        );
+      }
+    }
+
+    final stressJson = json['stress'];
+    if (stressJson is Map) {
+      final map = Map<String, dynamic>.from(stressJson);
+      final score = _asDouble(map['score']);
+      if (score != null) {
+        stress = StressReading(
+          score: score.round(),
+          label: (map['label'] ?? '').toString(),
+          note: (map['note'] ?? '').toString(),
+        );
+      }
+    }
+    return Vitals(hr: hr, hrv: hrv, stress: stress);
+  }
 }
 
 class Metric {

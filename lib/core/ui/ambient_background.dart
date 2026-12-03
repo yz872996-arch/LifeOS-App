@@ -97,7 +97,8 @@ class AmbientBackdrop extends ConsumerWidget {
                     ? _CustomVideoLayer(
                         path: customVideoFile.path,
                         speed: settings.speed,
-                        enabled: allowVideo && settings.enabled && !reducedMotion,
+                        enabled:
+                            allowVideo && settings.enabled && !reducedMotion,
                       )
                     : _RainGardenLayer(
                         enabled: videoEnabled,

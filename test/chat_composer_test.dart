@@ -37,7 +37,9 @@ void main() {
     );
     addTearDown(container.dispose);
 
-    final result = await container.read(chatComposerProvider.notifier).send('午饭 24 块');
+    final result = await container
+        .read(chatComposerProvider.notifier)
+        .send('午饭 24 块');
     expect(result, isNotNull);
     expect(result!.reply, '记好了');
     expect(calls, 2);
@@ -77,7 +79,9 @@ void main() {
     );
     addTearDown(container.dispose);
 
-    final result = await container.read(chatComposerProvider.notifier).send('午饭 24 块');
+    final result = await container
+        .read(chatComposerProvider.notifier)
+        .send('午饭 24 块');
     expect(result, isNull);
     expect(calls, 1);
     expect(container.read(chatComposerProvider).notice, '没有权限');

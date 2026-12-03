@@ -490,9 +490,8 @@ class _PhoneHealthCard extends ConsumerWidget {
             const SizedBox(height: AppSpacing.xs),
             Text(
               error.toString(),
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                color: t.amber,
-              ),
+              style: Theme.of(context).textTheme.bodySmall
+                  ?.copyWith(color: t.amber),
             ),
           ],
         ),
@@ -513,9 +512,7 @@ class _PhoneHealthCard extends ConsumerWidget {
                   decoration: BoxDecoration(
                     color: t.amber.withValues(alpha: 0.10),
                     borderRadius: BorderRadius.circular(AppRadius.sm),
-                    border: Border.all(
-                      color: t.amber.withValues(alpha: 0.28),
-                    ),
+                    border: Border.all(color: t.amber.withValues(alpha: 0.28)),
                   ),
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -563,12 +560,9 @@ class _PhoneHealthCard extends ConsumerWidget {
                           style: Theme.of(context).textTheme.titleMedium,
                         ),
                         Text(
-                          ios
-                              ? '从 HealthKit 读取当天的步数、心率与活动消耗'
-                              : '系统计步器 + 前台服务',
-                          style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                            color: t.textMuted,
-                          ),
+                          ios ? '从 HealthKit 读取当天的步数、心率与活动消耗' : '系统计步器 + 前台服务',
+                          style: Theme.of(context).textTheme.bodySmall
+                              ?.copyWith(color: t.textMuted),
                         ),
                       ],
                     ),
@@ -583,9 +577,8 @@ class _PhoneHealthCard extends ConsumerWidget {
                 const SizedBox(height: AppSpacing.sm),
                 Text(
                   status.error ?? '当前设备不支持本机采集',
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: t.amber,
-                  ),
+                  style: Theme.of(context).textTheme.bodySmall
+                      ?.copyWith(color: t.amber),
                 ),
               ],
               if (status.enabled) ...[
@@ -604,10 +597,7 @@ class _PhoneHealthCard extends ConsumerWidget {
                         text: '最近 ${status.lastDay}',
                       ),
                     if (!status.permissionGranted)
-                      _Meta(
-                        icon: Icons.lock_outline_rounded,
-                        text: '需要健康数据权限',
-                      ),
+                      _Meta(icon: Icons.lock_outline_rounded, text: '需要健康数据权限'),
                   ],
                 ),
               ],
@@ -615,9 +605,8 @@ class _PhoneHealthCard extends ConsumerWidget {
                 const SizedBox(height: AppSpacing.sm),
                 Text(
                   state.notice!,
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: t.amber,
-                  ),
+                  style: Theme.of(context).textTheme.bodySmall
+                      ?.copyWith(color: t.amber),
                 ),
               ],
               const SizedBox(height: AppSpacing.sm),

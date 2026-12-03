@@ -100,22 +100,23 @@ class PhoneHealthController extends AsyncNotifier<PhoneHealthState> {
     }
   }
 
-  Future<void> syncIfEnabled() async {
+  /// 返回是否真的推送了新数据（调用方据此决定要不要再刷一次看板）。
+  Future<bool> syncIfEnabled() async {
     final value = state.value ?? await future;
-    if (!value.status.enabled) return;
+    if (!value.status.enabled) return false;
     // 进程被系统回收后，前台服务不一定已经重新跑起来；这里顺手补启动。
     if (value.status.platform == 'android' &&
         !value.status.running &&
         value.status.permissionGranted) {
       await enable();
-      return;
+      return false;
     }
-    await syncNow(silent: true);
+    return syncNow(silent: true);
   }
 
-  Future<void> syncNow({bool silent = false}) async {
+  Future<bool> syncNow({bool silent = false}) async {
     final current = state.value;
-    if (current == null || current.syncing) return;
+    if (current == null || current.syncing) return false;
     state = AsyncData(current.copyWith(syncing: true, clearNotice: true));
     try {
       final result = await ref.read(phoneHealthRepositoryProvider).syncRecent();
@@ -130,11 +131,13 @@ class PhoneHealthController extends AsyncNotifier<PhoneHealthState> {
           notice: silent ? null : notice,
         ),
       );
+      return result.sentDays > 0;
     } catch (error) {
       final latest = state.value ?? current;
       state = AsyncData(
         latest.copyWith(syncing: false, notice: _message(error)),
       );
+      return false;
     }
   }
 

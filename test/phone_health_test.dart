@@ -69,7 +69,10 @@ void main() {
     });
 
     test('key 里做了 URL 编码，作用域不会顶破前缀', () {
-      final key = phoneHealthSyncKey('http://127.0.0.1:8000|abc123', '2026-12-02');
+      final key = phoneHealthSyncKey(
+        'http://127.0.0.1:8000|abc123',
+        '2026-12-02',
+      );
       expect(key.contains('://'), isFalse);
       expect(key.contains('%3A%2F%2F'), isTrue);
       expect(key.endsWith('.2026-12-02'), isTrue);

@@ -53,6 +53,8 @@ final _overview = Overview(
     remainingKcal: 590,
     spent: 1780,
     profileReady: true,
+    burnTargetKcal: 500,
+    waterTargetMl: 2000,
   ),
   sleep: const SleepSummary(hours: 7.4, wakeTime: '07:12'),
   meals: const [
@@ -84,6 +86,7 @@ final _overview = Overview(
     Metric(key: 'resting_hr', label: '静息心率', value: 61, unit: 'bpm'),
     Metric(key: 'sleep_hours', label: '睡眠', value: 7.4, unit: 'h'),
   ],
+  advice: const Advice(text: '午饭记好了，下午记得起身活动一下', tone: 'info', slot: 'noon'),
 );
 
 class _FakeSessionController extends SessionController {
@@ -97,7 +100,7 @@ class _FakeOverviewController extends OverviewController {
   Future<Overview> build() async => _overview;
 
   @override
-  Future<String?> refresh() async => null;
+  Future<String?> refresh({bool force = false}) async => null;
 }
 
 class _FailingRefreshController extends OverviewController {
@@ -105,7 +108,7 @@ class _FailingRefreshController extends OverviewController {
   Future<Overview> build() async => _overview;
 
   @override
-  Future<String?> refresh() async => '登录已失效，请重新登录';
+  Future<String?> refresh({bool force = false}) async => '登录已失效，请重新登录';
 }
 
 Widget _app(Widget home, WindowsRendererStore rendererStore) {
@@ -208,25 +211,23 @@ void main() {
       expect(find.text('查看全部数据'), findsNothing);
       // 日期栏只保留在总览页。
       expect(find.text(fmtDayHeader(_today)), findsNothing);
-      // 紧凑能量卡与单项指标网格。
-      expect(find.text('Today'), findsNothing);
-      expect(find.text('今日能量'), findsNothing);
-      expect(find.text('今日状态'), findsOneWidget);
-      expect(find.text('暂无佩戴设备数据'), findsOneWidget);
+      // 今日能量卡：消耗圆环 + 消耗 / 摄入 / 饮水三行进度。
+      expect(find.text('Today'), findsOneWidget);
+      expect(find.text('运动消耗'), findsOneWidget);
+      expect(find.text('摄入'), findsOneWidget);
+      expect(find.text('饮水'), findsOneWidget);
+      // 概览只保留 5 项核心指标。
       expect(find.text('步数'), findsOneWidget);
-      expect(find.text('运动消耗'), findsWidgets);
-      expect(find.text('饮食摄入'), findsOneWidget);
-      expect(find.text('饮水'), findsWidgets);
+      expect(find.text('心率'), findsOneWidget);
+      expect(find.text('压力'), findsOneWidget);
       expect(find.text('睡眠'), findsOneWidget);
       expect(find.text('静息心率'), findsOneWidget);
-      expect(find.text('HRV'), findsOneWidget);
-      expect(find.text('体重'), findsOneWidget);
-      // 记账卡片使用 /api/v1/budget 注入的限额。
-      expect(find.text('每日限额'), findsOneWidget);
-      expect(find.text('¥100'), findsOneWidget);
-      expect(find.text('¥34'), findsOneWidget);
-      expect(find.text('¥66'), findsOneWidget);
-      expect(find.text('今日花销平稳，继续保持。'), findsOneWidget);
+      // 已从概览移除的卡片：今日状态、记账、饮食摄入、体重。
+      expect(find.text('今日状态'), findsNothing);
+      expect(find.text('暂无佩戴设备数据'), findsNothing);
+      expect(find.text('饮食摄入'), findsNothing);
+      expect(find.text('体重'), findsNothing);
+      expect(find.text('每日限额'), findsNothing);
       expect(tester.takeException(), isNull);
     });
 
@@ -472,6 +473,8 @@ void main() {
                       ),
                   ],
                 ),
+            metricInsightProvider(MetricRequest(MetricKind.intake, _today))
+                .overrideWith((ref) async => null),
           ],
           child: MaterialApp(
             theme: AppTheme.light(),
@@ -484,7 +487,12 @@ void main() {
       );
       await tester.pump(const Duration(milliseconds: 400));
       expect(find.text('近 7 天'), findsOneWidget);
-      expect(find.text('数据分析'), findsWidgets);
+      await tester.scrollUntilVisible(
+        find.text('本地分析'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.text('本地分析'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
   }

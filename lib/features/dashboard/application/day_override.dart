@@ -149,6 +149,8 @@ Overview applyDayOverride(Overview overview, DayOverride? override) {
       remainingKcal: target == null ? null : target - intake + burned,
       spent: energy.spent,
       profileReady: energy.profileReady,
+      burnTargetKcal: energy.burnTargetKcal,
+      waterTargetMl: energy.waterTargetMl,
     ),
     sleep: SleepSummary(
       hours: override.sleepHours ?? overview.sleep.hours,
@@ -160,6 +162,11 @@ Overview applyDayOverride(Overview overview, DayOverride? override) {
     expenses: overview.expenses,
     money: overview.money,
     metrics: overview.metrics,
+    hasRecentHrv24h: overview.hasRecentHrv24h,
+    vitals: overview.vitals,
+    advice: (override.intake != null || override.burned != null)
+        ? null
+        : overview.advice,
   );
 }
 

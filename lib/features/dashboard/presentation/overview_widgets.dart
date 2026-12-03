@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -564,7 +566,7 @@ MetricKind? metricKindForKey(String key) => switch (key) {
 void openMetricOrHint(BuildContext context, Metric metric, DateTime day) {
   final kind = metricKindForKey(metric.key);
   if (kind != null) {
-    openMetricDetail(context, kind, day: day);
+    openMetricDetail(context, kind, day: day, initialValue: metric.value);
     return;
   }
   final value = formatMetricValue(metric);
@@ -642,17 +644,23 @@ class MetricGrid extends StatelessWidget {
     required this.overview,
     this.trends = const [],
     this.onEdit,
+    this.showVitals = false,
   });
 
   final Overview overview;
   final List<Overview> trends;
   final VoidCallback? onEdit;
 
+  /// 概览页只留 5 项核心指标（步数 / 心率 / 压力 / 睡眠 / 静息心率），
+  /// 详情页仍然显示完整 8 项。
+  final bool showVitals;
+
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
     final cards = <_GridMetric>[
       _GridMetric(
+        id: 'steps',
         label: '步数',
         unit: '步',
         icon: Icons.directions_walk_rounded,
@@ -660,11 +668,16 @@ class MetricGrid extends StatelessWidget {
         value: _metricValue(overview, 'steps'),
         format: (value) => fmtNumber(value),
         series: [for (final day in trends) _metricValue(day, 'steps')],
-        onTap: () =>
-            openMetricDetail(context, MetricKind.steps, day: overview.date),
+        onTap: () => openMetricDetail(
+          context,
+          MetricKind.steps,
+          day: overview.date,
+          initialValue: _metricValue(overview, 'steps'),
+        ),
         onLongPress: onEdit,
       ),
       _GridMetric(
+        id: 'burned',
         label: '运动消耗',
         unit: 'kcal',
         icon: Icons.local_fire_department_rounded,
@@ -672,11 +685,16 @@ class MetricGrid extends StatelessWidget {
         value: overview.energy.burned,
         format: fmtKcal,
         series: [for (final day in trends) day.energy.burned],
-        onTap: () =>
-            openMetricDetail(context, MetricKind.burned, day: overview.date),
+        onTap: () => openMetricDetail(
+          context,
+          MetricKind.burned,
+          day: overview.date,
+          initialValue: overview.energy.burned,
+        ),
         onLongPress: onEdit,
       ),
       _GridMetric(
+        id: 'intake',
         label: '饮食摄入',
         unit: 'kcal',
         icon: Icons.restaurant_rounded,
@@ -684,11 +702,16 @@ class MetricGrid extends StatelessWidget {
         value: overview.energy.intake,
         format: fmtKcal,
         series: [for (final day in trends) day.energy.intake],
-        onTap: () =>
-            openMetricDetail(context, MetricKind.intake, day: overview.date),
+        onTap: () => openMetricDetail(
+          context,
+          MetricKind.intake,
+          day: overview.date,
+          initialValue: overview.energy.intake,
+        ),
         onLongPress: onEdit,
       ),
       _GridMetric(
+        id: 'water',
         label: '饮水',
         unit: 'L',
         icon: Icons.water_drop_rounded,
@@ -696,11 +719,16 @@ class MetricGrid extends StatelessWidget {
         value: overview.waterMl.toDouble(),
         format: (value) => fmtNumber(value / 1000, fraction: 1),
         series: [for (final day in trends) day.waterMl.toDouble()],
-        onTap: () =>
-            openMetricDetail(context, MetricKind.water, day: overview.date),
+        onTap: () => openMetricDetail(
+          context,
+          MetricKind.water,
+          day: overview.date,
+          initialValue: overview.waterMl.toDouble(),
+        ),
         onLongPress: onEdit,
       ),
       _GridMetric(
+        id: 'sleep',
         label: '睡眠',
         unit: 'h',
         icon: Icons.bedtime_rounded,
@@ -711,11 +739,17 @@ class MetricGrid extends StatelessWidget {
           for (final day in trends)
             day.sleep.hours ?? _metricValue(day, 'sleep_hours'),
         ],
-        onTap: () =>
-            openMetricDetail(context, MetricKind.sleep, day: overview.date),
+        onTap: () => openMetricDetail(
+          context,
+          MetricKind.sleep,
+          day: overview.date,
+          initialValue:
+              overview.sleep.hours ?? _metricValue(overview, 'sleep_hours'),
+        ),
         onLongPress: onEdit,
       ),
       _GridMetric(
+        id: 'resting_hr',
         label: '静息心率',
         unit: 'bpm',
         icon: Icons.favorite_rounded,
@@ -723,11 +757,16 @@ class MetricGrid extends StatelessWidget {
         value: _metricValue(overview, 'resting_hr'),
         format: (value) => fmtNumber(value),
         series: [for (final day in trends) _metricValue(day, 'resting_hr')],
-        onTap: () =>
-            openMetricDetail(context, MetricKind.restingHr, day: overview.date),
+        onTap: () => openMetricDetail(
+          context,
+          MetricKind.restingHr,
+          day: overview.date,
+          initialValue: _metricValue(overview, 'resting_hr'),
+        ),
         onLongPress: onEdit,
       ),
       _GridMetric(
+        id: 'hrv',
         label: 'HRV',
         unit: 'ms',
         icon: Icons.monitor_heart_rounded,
@@ -735,11 +774,16 @@ class MetricGrid extends StatelessWidget {
         value: _metricValue(overview, 'hrv'),
         format: (value) => fmtNumber(value),
         series: [for (final day in trends) _metricValue(day, 'hrv')],
-        onTap: () =>
-            openMetricDetail(context, MetricKind.hrv, day: overview.date),
+        onTap: () => openMetricDetail(
+          context,
+          MetricKind.hrv,
+          day: overview.date,
+          initialValue: _metricValue(overview, 'hrv'),
+        ),
         onLongPress: onEdit,
       ),
       _GridMetric(
+        id: 'weight',
         label: '体重',
         unit: 'kg',
         icon: Icons.monitor_weight_rounded,
@@ -747,11 +791,26 @@ class MetricGrid extends StatelessWidget {
         value: _metricValue(overview, 'weight_kg'),
         format: (value) => fmtNumber(value, fraction: 1),
         series: [for (final day in trends) _metricValue(day, 'weight_kg')],
-        onTap: () =>
-            openMetricDetail(context, MetricKind.weight, day: overview.date),
+        onTap: () => openMetricDetail(
+          context,
+          MetricKind.weight,
+          day: overview.date,
+          initialValue: _metricValue(overview, 'weight_kg'),
+        ),
         onLongPress: onEdit,
       ),
     ];
+
+    final byId = {for (final card in cards) card.id: card};
+    final visible = showVitals
+        ? <_GridMetric>[
+            byId['steps']!,
+            _heartRateCard(context),
+            _stressCard(context),
+            byId['sleep']!,
+            byId['resting_hr']!,
+          ]
+        : cards;
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -769,7 +828,7 @@ class MetricGrid extends StatelessWidget {
           spacing: gap,
           runSpacing: gap,
           children: [
-            for (final card in cards)
+            for (final card in visible)
               SizedBox(
                 width: cardWidth,
                 child: _MetricCard(metric: card),
@@ -779,10 +838,72 @@ class MetricGrid extends StatelessWidget {
       },
     );
   }
+
+  /// 最近一次心率：值来自最新一条 avg_hr 样本，底部标注更新时间。
+  _GridMetric _heartRateCard(BuildContext context) {
+    final t = context.tokens;
+    final hr = overview.vitals.hr;
+    return _GridMetric(
+      id: 'hr',
+      label: '心率',
+      unit: 'bpm',
+      icon: Icons.favorite_rounded,
+      color: t.danger,
+      value: hr?.value,
+      format: (value) => fmtNumber(value),
+      series: [for (final day in trends) _metricValue(day, 'avg_hr')],
+      caption: hr == null ? '暂无心率数据' : '更新于 ${_vitalTime(hr.at)}',
+      onLongPress: onEdit,
+    );
+  }
+
+  /// 压力：把 HRV 相对个人基线的偏离折算成 0-100 分和中文评级。
+  _GridMetric _stressCard(BuildContext context) {
+    final t = context.tokens;
+    final stress = overview.vitals.stress;
+    final score = stress?.score.toDouble();
+    final color = score == null
+        ? t.textMuted
+        : score >= 75
+        ? t.danger
+        : score >= 60
+        ? t.amber
+        : t.info;
+    final hrv = overview.vitals.hrv;
+    return _GridMetric(
+      id: 'stress',
+      label: '压力',
+      unit: stress?.label ?? '',
+      icon: Icons.psychology_alt_rounded,
+      color: color,
+      value: score,
+      format: (value) => fmtNumber(value),
+      series: const [],
+      caption: stress == null
+          ? 'HRV 数据不足，暂不评估'
+          : hrv == null
+          ? null
+          : 'HRV ${fmtNumber(hrv.value)} ms',
+      onLongPress: onEdit,
+    );
+  }
+
+  String _vitalTime(DateTime? at) {
+    if (at == null) return '—';
+    final now = DateTime.now();
+    final hh = at.hour.toString().padLeft(2, '0');
+    final mm = at.minute.toString().padLeft(2, '0');
+    final sameDay =
+        at.year == now.year && at.month == now.month && at.day == now.day;
+    return sameDay
+        ? '$hh:$mm'
+        : '${at.month}-${at.day.toString().padLeft(2, '0')} $hh:$mm';
+  }
 }
 
 class _GridMetric {
   const _GridMetric({
+    required this.id,
     required this.label,
     required this.unit,
     required this.icon,
@@ -790,10 +911,12 @@ class _GridMetric {
     required this.value,
     required this.format,
     required this.series,
+    this.caption,
     this.onTap,
     this.onLongPress,
   });
 
+  final String id;
   final String label;
   final String unit;
   final IconData icon;
@@ -801,6 +924,9 @@ class _GridMetric {
   final double? value;
   final String Function(double value) format;
   final List<double?> series;
+
+  /// 没有趋势线时，卡片底部显示的一句话（例如"更新于 20:11"）。
+  final String? caption;
   final VoidCallback? onTap;
   final VoidCallback? onLongPress;
 }
@@ -886,7 +1012,9 @@ class _MetricCard extends StatelessWidget {
                 : Align(
                     alignment: Alignment.centerLeft,
                     child: Text(
-                      '暂无趋势',
+                      metric.caption ?? '暂无趋势',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                       style: Theme.of(context).textTheme.bodySmall
                           ?.copyWith(color: t.textMuted, fontSize: 10),
                     ),

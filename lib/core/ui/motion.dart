@@ -1206,6 +1206,7 @@ class LifeRefreshIndicator extends StatefulWidget {
     this.width = 132,
     this.semanticLabel = '正在刷新',
     this.refreshing = false,
+    this.showRefreshingLabel = false,
   });
 
   final RefreshCallback onRefresh;
@@ -1214,6 +1215,7 @@ class LifeRefreshIndicator extends StatefulWidget {
   final double width;
   final String semanticLabel;
   final bool refreshing;
+  final bool showRefreshingLabel;
 
   @override
   State<LifeRefreshIndicator> createState() => _LifeRefreshIndicatorState();
@@ -1292,21 +1294,72 @@ class _LifeRefreshIndicatorState extends State<LifeRefreshIndicator> {
               child: _active
                   ? Center(
                       key: const ValueKey('buffering'),
-                      child: SizedBox(
-                        width: widget.width,
-                        child: LifeBufferBar(
-                          height: 3,
-                          color: t.accent,
-                          trackColor: t.surfaceAlt.withValues(alpha: 0.72),
-                          semanticLabel: widget.semanticLabel,
-                        ),
-                      ),
+                      child: widget.showRefreshingLabel
+                          ? _RefreshStatusPill(label: widget.semanticLabel)
+                          : SizedBox(
+                              width: widget.width,
+                              child: LifeBufferBar(
+                                height: 3,
+                                color: t.accent,
+                                trackColor: t.surfaceAlt.withValues(
+                                  alpha: 0.72,
+                                ),
+                                semanticLabel: widget.semanticLabel,
+                              ),
+                            ),
                     )
                   : const SizedBox.shrink(key: ValueKey('idle')),
             ),
           ),
         ),
       ],
+    );
+  }
+}
+
+class _RefreshStatusPill extends StatelessWidget {
+  const _RefreshStatusPill({required this.label});
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    return Semantics(
+      liveRegion: true,
+      label: label,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: t.surface.withValues(alpha: 0.94),
+          borderRadius: BorderRadius.circular(AppRadius.pill),
+          border: Border.all(color: t.border.withValues(alpha: 0.72)),
+          boxShadow: [
+            BoxShadow(
+              color: t.text.withValues(alpha: 0.07),
+              blurRadius: 14,
+              offset: const Offset(0, 4),
+            ),
+          ],
+        ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              LifeLoader(size: 13, strokeWidth: 1.8, color: t.accent),
+              const SizedBox(width: 7),
+              Text(
+                label,
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  color: t.textMuted,
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

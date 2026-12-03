@@ -16,7 +16,17 @@ import '../../auth/data/auth_repository.dart';
 import '../data/dashboard_repository.dart';
 import '../domain/overview.dart';
 
-enum MetricKind { intake, burned, sleep, water, spend, steps, restingHr, hrv, weight }
+enum MetricKind {
+  intake,
+  burned,
+  sleep,
+  water,
+  spend,
+  steps,
+  restingHr,
+  hrv,
+  weight,
+}
 
 extension MetricKindX on MetricKind {
   String get label => switch (this) {
@@ -96,8 +106,8 @@ extension MetricKindX on MetricKind {
     MetricKind.water => '${fmtNumber(value)} $unit',
     MetricKind.steps => '${fmtNumber(value)} $unit',
     MetricKind.weight => '${fmtNumber(value, fraction: 1)} $unit',
-    MetricKind.restingHr || MetricKind.hrv =>
-      '${fmtNumber(value, fraction: 1)} $unit',
+    MetricKind.restingHr ||
+    MetricKind.hrv => '${fmtNumber(value, fraction: 1)} $unit',
     _ => '${fmtNumber(value)} $unit',
   };
 }
@@ -234,24 +244,30 @@ String _weekday(DateTime day) {
   return names[(day.weekday - 1).clamp(0, 6)];
 }
 
+/// AI 解析缓存：只保存成功结果。失败或超时后再次进入会立刻重试，
+/// 不会被一次坏结果锁住 10 分钟。
 final Map<String, _InsightCacheEntry> _insightCache = {};
 
-final _insightProvider = FutureProvider.autoDispose
+String _insightCacheKey(String scope, MetricRequest request) =>
+    '$scope|${request.kind.name}|${fmtIsoDay(request.normalizedDay)}';
+
+/// 详情页 AI 解析。公开 provider 便于测试替换成受控结果。
+final metricInsightProvider = FutureProvider.autoDispose
     .family<MetricAnalysis?, MetricRequest>((ref, request) async {
       final scope = ref.watch(accountScopeProvider);
-      final cacheKey =
-          '$scope|${request.kind.name}|${fmtIsoDay(request.normalizedDay)}';
+      final cacheKey = _insightCacheKey(scope, request);
       final cached = _insightCache[cacheKey];
       if (cached != null &&
           DateTime.now().difference(cached.loadedAt) <
               const Duration(minutes: 10)) {
         return cached.value;
       }
-      final kind = request.kind;
       final series = await ref.watch(metricSeriesProvider(request).future);
-      final future = _requestInsight(ref, kind, series);
-      _insightCache[cacheKey] = _InsightCacheEntry(future, DateTime.now());
-      return future;
+      final result = await _requestInsight(ref, request.kind, series);
+      if (result != null) {
+        _insightCache[cacheKey] = _InsightCacheEntry(result, DateTime.now());
+      }
+      return result;
     });
 
 Future<MetricAnalysis?> _requestInsight(
@@ -275,6 +291,9 @@ Future<MetricAnalysis?> _requestInsight(
                 {'day': fmtIsoDay(point.day), 'value': point.value},
             ],
           },
+          // 后端 LLM 单次最多等 14 秒；多留 2 秒网络余量，
+          // 超时立即回退本地趋势解读，而不是一直转圈。
+          receiveTimeout: const Duration(seconds: 16),
         );
     if (json['ok'] != true) return null;
     final summary = (json['summary'] ?? '').toString().trim();
@@ -298,7 +317,7 @@ Future<MetricAnalysis?> _requestInsight(
 class _InsightCacheEntry {
   const _InsightCacheEntry(this.value, this.loadedAt);
 
-  final Future<MetricAnalysis?> value;
+  final MetricAnalysis value;
   final DateTime loadedAt;
 }
 
@@ -306,6 +325,7 @@ Future<void> openMetricDetail(
   BuildContext context,
   MetricKind kind, {
   DateTime? day,
+  double? initialValue,
 }) {
   final request = MetricRequest(kind, day ?? DateTime.now());
   // 详情页必须推到根 Navigator。若推到 StatefulShell 的分支 Navigator，
@@ -315,8 +335,11 @@ Future<void> openMetricDetail(
     PageRouteBuilder<void>(
       transitionDuration: AppMotion.standard,
       reverseTransitionDuration: AppMotion.quick,
-      pageBuilder: (context, animation, secondary) =>
-          MetricDetailScreen(kind: kind, day: request.normalizedDay),
+      pageBuilder: (context, animation, secondary) => MetricDetailScreen(
+        kind: kind,
+        day: request.normalizedDay,
+        initialValue: initialValue,
+      ),
       transitionsBuilder: (context, animation, secondary, child) {
         if (MediaQuery.disableAnimationsOf(context)) return child;
         final curved = CurvedAnimation(
@@ -339,17 +362,23 @@ Future<void> openMetricDetail(
 }
 
 class MetricDetailScreen extends ConsumerWidget {
-  const MetricDetailScreen({super.key, required this.kind, required this.day});
+  const MetricDetailScreen({
+    super.key,
+    required this.kind,
+    required this.day,
+    this.initialValue,
+  });
 
   final MetricKind kind;
   final DateTime day;
+  final double? initialValue;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final t = context.tokens;
     final request = MetricRequest(kind, day);
     final series = ref.watch(metricSeriesProvider(request));
-    ref.watch(_insightProvider(request));
+    final cached =
+        initialValue ?? _cachedOverviewValue(ref, kind, request.normalizedDay);
     return DetailScaffold(
       title: kind.label,
       subtitle: '近 7 天趋势 · 30 天 AI 解析',
@@ -366,28 +395,20 @@ class MetricDetailScreen extends ConsumerWidget {
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 760),
                 child: series.when(
-                  loading: () => const Padding(
-                    padding: EdgeInsets.only(top: 80),
-                    child: Center(child: LifeLoader(size: 20, strokeWidth: 2)),
+                  loading: () => _DetailLoading(
+                    kind: kind,
+                    day: request.normalizedDay,
+                    initialValue: cached,
                   ),
-                  error: (error, _) => Padding(
-                    padding: const EdgeInsets.only(top: 60),
-                    child: Column(
-                      children: [
-                        Text(
-                          error is ApiFailure ? error.message : '暂时读不到这段时间的数据',
-                          textAlign: TextAlign.center,
-                          style: Theme.of(context).textTheme.bodyMedium
-                              ?.copyWith(color: t.textMuted),
-                        ),
-                        const SizedBox(height: AppSpacing.md),
-                        FilledButton.tonal(
-                          onPressed: () =>
-                              ref.invalidate(metricSeriesProvider(request)),
-                          child: const Text('重试'),
-                        ),
-                      ],
-                    ),
+                  error: (error, _) => _DetailError(
+                    kind: kind,
+                    day: request.normalizedDay,
+                    initialValue: cached,
+                    message: error is ApiFailure
+                        ? error.message
+                        : '暂时读不到这段时间的数据',
+                    onRetry: () =>
+                        ref.invalidate(metricSeriesProvider(request)),
                   ),
                   data: (points) =>
                       _DetailBody(request: request, points: points),
@@ -396,6 +417,246 @@ class MetricDetailScreen extends ConsumerWidget {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+double? _cachedOverviewValue(WidgetRef ref, MetricKind kind, DateTime day) {
+  final overview = ref
+      .read(dashboardRepositoryProvider)
+      .cachedOverviewNow(day: day);
+  return overview == null ? null : kind.valueOf(overview);
+}
+
+/// 首屏骨架：标题和当前值立刻可见，图表区域用占位条过渡。
+class _DetailLoading extends StatelessWidget {
+  const _DetailLoading({
+    required this.kind,
+    required this.day,
+    this.initialValue,
+  });
+
+  final MetricKind kind;
+  final DateTime day;
+  final double? initialValue;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _MetricHeroCard(
+          kind: kind,
+          day: day,
+          valueText: initialValue == null ? '—' : kind.format(initialValue!),
+          rightLabel: '正在同步',
+          busy: true,
+        ),
+        const SizedBox(height: AppSpacing.md),
+        ContentSurface(
+          padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  LifeLoader(size: 14, strokeWidth: 2, color: t.textMuted),
+                  const SizedBox(width: AppSpacing.xs),
+                  Text(
+                    '正在读取近 7 天数据…',
+                    style: Theme.of(context).textTheme.bodySmall
+                        ?.copyWith(color: t.textMuted),
+                  ),
+                ],
+              ),
+              const SizedBox(height: AppSpacing.md),
+              const _SkeletonBar(height: 118, radius: 10),
+              const SizedBox(height: AppSpacing.sm),
+              Row(
+                children: [
+                  for (var i = 0; i < 7; i++) ...[
+                    const Expanded(child: _SkeletonBar(height: 10, radius: 5)),
+                    if (i != 6) const SizedBox(width: 6),
+                  ],
+                ],
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: AppSpacing.md),
+        ContentSurface(
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 18),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  LifeLoader(size: 14, strokeWidth: 2, color: t.info),
+                  const SizedBox(width: AppSpacing.xs),
+                  Text(
+                    'AI 正在准备解析…',
+                    style: Theme.of(context).textTheme.bodySmall
+                        ?.copyWith(color: t.info, fontWeight: FontWeight.w700),
+                  ),
+                ],
+              ),
+              const SizedBox(height: AppSpacing.md),
+              const _SkeletonBar(height: 12, radius: 6),
+              const SizedBox(height: 7),
+              const _SkeletonBar(height: 12, radius: 6, widthFactor: 0.82),
+              const SizedBox(height: 7),
+              const _SkeletonBar(height: 12, radius: 6, widthFactor: 0.58),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _DetailError extends StatelessWidget {
+  const _DetailError({
+    required this.kind,
+    required this.day,
+    required this.message,
+    required this.onRetry,
+    this.initialValue,
+  });
+
+  final MetricKind kind;
+  final DateTime day;
+  final String message;
+  final VoidCallback onRetry;
+  final double? initialValue;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _MetricHeroCard(
+          kind: kind,
+          day: day,
+          valueText: initialValue == null ? '—' : kind.format(initialValue!),
+          rightLabel: '未更新',
+        ),
+        const SizedBox(height: AppSpacing.md),
+        ContentSurface(
+          padding: const EdgeInsets.fromLTRB(16, 22, 16, 22),
+          child: Column(
+            children: [
+              Icon(Icons.cloud_off_rounded, size: 26, color: t.textMuted),
+              const SizedBox(height: AppSpacing.sm),
+              Text(
+                message,
+                textAlign: TextAlign.center,
+                style: Theme.of(context).textTheme.bodyMedium
+                    ?.copyWith(color: t.textMuted),
+              ),
+              const SizedBox(height: AppSpacing.md),
+              FilledButton.tonal(onPressed: onRetry, child: const Text('重试')),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _SkeletonBar extends StatelessWidget {
+  const _SkeletonBar({
+    required this.height,
+    required this.radius,
+    this.widthFactor = 1,
+  });
+
+  final double height;
+  final double radius;
+  final double widthFactor;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    return FractionallySizedBox(
+      widthFactor: widthFactor,
+      alignment: Alignment.centerLeft,
+      child: Container(
+        height: height,
+        decoration: BoxDecoration(
+          color: t.border.withValues(alpha: 0.42),
+          borderRadius: BorderRadius.circular(radius),
+        ),
+      ),
+    );
+  }
+}
+
+class _MetricHeroCard extends StatelessWidget {
+  const _MetricHeroCard({
+    required this.kind,
+    required this.day,
+    required this.valueText,
+    required this.rightLabel,
+    this.busy = false,
+  });
+
+  final MetricKind kind;
+  final DateTime day;
+  final String valueText;
+  final String rightLabel;
+  final bool busy;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    return LiquidGlass(
+      strong: true,
+      padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
+      borderRadius: BorderRadius.circular(AppRadius.xxl),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              SurfaceIcon(
+                icon: kind.icon,
+                size: 36,
+                iconSize: 18,
+                color: kind.color(t),
+              ),
+              const SizedBox(width: AppSpacing.sm),
+              Expanded(
+                child: Text(
+                  _dayLabel(day),
+                  style: Theme.of(context).textTheme.bodySmall
+                      ?.copyWith(color: t.textMuted),
+                ),
+              ),
+              if (busy) ...[
+                LifeLoader(size: 12, strokeWidth: 1.8, color: t.textMuted),
+                const SizedBox(width: AppSpacing.xs),
+              ],
+              Text(
+                rightLabel,
+                style: Theme.of(context).textTheme.bodySmall
+                    ?.copyWith(color: t.textMuted),
+              ),
+            ],
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          Text(
+            valueText,
+            style: const TextStyle(
+              fontSize: 34,
+              height: 1.05,
+              fontWeight: FontWeight.w800,
+              letterSpacing: 0,
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -420,55 +681,18 @@ class _DetailBody extends ConsumerWidget {
     final peak = values.isEmpty ? 0.0 : values.reduce(math.max);
     final low = values.isEmpty ? 0.0 : values.reduce(math.min);
     final local = MetricAnalysis.describe(kind, points);
-    final ai = ref.watch(_insightProvider(request));
+    final ai = ref.watch(metricInsightProvider(request));
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         ScrollReveal(
           order: 0,
-          child: LiquidGlass(
-            strong: true,
-            padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
-            borderRadius: BorderRadius.circular(AppRadius.xxl),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    SurfaceIcon(
-                      icon: kind.icon,
-                      size: 36,
-                      iconSize: 18,
-                      color: color,
-                    ),
-                    const SizedBox(width: AppSpacing.sm),
-                    Expanded(
-                      child: Text(
-                        _dayLabel(request.day),
-                        style: Theme.of(context).textTheme.bodySmall
-                            ?.copyWith(color: t.textMuted),
-                      ),
-                    ),
-                    Text(
-                      '7 天平均 ${kind.format(average)}',
-                      style: Theme.of(context).textTheme.bodySmall
-                          ?.copyWith(color: t.textMuted),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: AppSpacing.sm),
-                Text(
-                  kind.format(today),
-                  style: const TextStyle(
-                    fontSize: 34,
-                    height: 1.05,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: 0,
-                  ),
-                ),
-              ],
-            ),
+          child: _MetricHeroCard(
+            kind: kind,
+            day: request.day,
+            valueText: kind.format(today),
+            rightLabel: '7 天平均 ${kind.format(average)}',
           ),
         ),
         const SizedBox(height: AppSpacing.md),
@@ -517,52 +741,45 @@ class _DetailBody extends ConsumerWidget {
           child: ContentSurface(
             padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
             child: ai.when(
-              loading: () => Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Icon(Icons.auto_awesome_rounded, size: 16, color: t.info),
-                      const SizedBox(width: AppSpacing.xs),
-                      Text(
-                        '解析中',
-                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          color: t.info,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: AppSpacing.sm),
-                  Text(
-                    local.headline,
-                    style: Theme.of(context).textTheme.bodyMedium
-                        ?.copyWith(fontWeight: FontWeight.w700),
-                  ),
-                  const SizedBox(height: 3),
-                  Text(
-                    local.body,
-                    style: Theme.of(context).textTheme.bodySmall
-                        ?.copyWith(color: t.textMuted),
-                  ),
-                ],
+              loading: () => _AnalysisContent(
+                // 趋势一到就先给本地结论，AI 只是随后增强。
+                title: 'AI 正在分析 · 本地结论已可查看',
+                analysis: local,
+                color: t.info,
+                busy: true,
               ),
               error: (_, _) => _AnalysisContent(
-                title: '数据分析',
+                title: '本地分析',
                 analysis: local,
                 color: t.textMuted,
+                unavailable: true,
+                onRetry: () => _retryInsight(ref, request),
               ),
-              data: (value) => _AnalysisContent(
-                title: value == null ? '数据分析' : 'AI 解析',
-                analysis: value ?? local,
-                color: value == null ? t.textMuted : t.info,
-              ),
+              data: (value) => value == null
+                  ? _AnalysisContent(
+                      title: '本地分析',
+                      analysis: local,
+                      color: t.textMuted,
+                      unavailable: true,
+                      onRetry: () => _retryInsight(ref, request),
+                    )
+                  : _AnalysisContent(
+                      title: 'AI 解析',
+                      analysis: value,
+                      color: t.info,
+                    ),
             ),
           ),
         ),
       ],
     );
   }
+}
+
+void _retryInsight(WidgetRef ref, MetricRequest request) {
+  final scope = ref.read(accountScopeProvider);
+  _insightCache.remove(_insightCacheKey(scope, request));
+  ref.invalidate(metricInsightProvider(request));
 }
 
 String _dayLabel(DateTime day) {
@@ -578,11 +795,17 @@ class _AnalysisContent extends StatelessWidget {
     required this.title,
     required this.analysis,
     required this.color,
+    this.busy = false,
+    this.unavailable = false,
+    this.onRetry,
   });
 
   final String title;
   final MetricAnalysis analysis;
   final Color color;
+  final bool busy;
+  final bool unavailable;
+  final VoidCallback? onRetry;
 
   @override
   Widget build(BuildContext context) {
@@ -592,13 +815,31 @@ class _AnalysisContent extends StatelessWidget {
       children: [
         Row(
           children: [
-            Icon(Icons.auto_awesome_rounded, size: 16, color: color),
+            if (busy)
+              LifeLoader(size: 14, strokeWidth: 2, color: color)
+            else
+              Icon(Icons.auto_awesome_rounded, size: 16, color: color),
             const SizedBox(width: AppSpacing.xs),
-            Text(
-              title,
-              style: Theme.of(context).textTheme.bodySmall
-                  ?.copyWith(color: color, fontWeight: FontWeight.w700),
+            Expanded(
+              child: Text(
+                title,
+                style: Theme.of(context).textTheme.bodySmall
+                    ?.copyWith(color: color, fontWeight: FontWeight.w700),
+              ),
             ),
+            if (onRetry != null)
+              TextButton(
+                onPressed: onRetry,
+                style: TextButton.styleFrom(
+                  minimumSize: Size.zero,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 4,
+                  ),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+                child: const Text('重新分析', style: TextStyle(fontSize: 12)),
+              ),
           ],
         ),
         const SizedBox(height: AppSpacing.sm),
@@ -613,6 +854,16 @@ class _AnalysisContent extends StatelessWidget {
           style: Theme.of(context).textTheme.bodySmall
               ?.copyWith(color: t.textMuted, height: 1.55),
         ),
+        if (unavailable) ...[
+          const SizedBox(height: AppSpacing.xs),
+          Text(
+            'AI 解析暂时不可用，已先显示本地趋势结论。',
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(
+              color: t.textMuted.withValues(alpha: 0.8),
+              fontSize: 11,
+            ),
+          ),
+        ],
       ],
     );
   }

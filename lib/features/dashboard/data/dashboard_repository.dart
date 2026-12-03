@@ -60,6 +60,9 @@ class DashboardRepository {
 
   final Ref _ref;
   final Map<String, _OverviewCacheEntry> _cache = {};
+  final Map<String, _RangeCacheEntry> _rangeCache = {};
+  final Map<String, Future<List<Overview>>> _rangeInflight = {};
+  Future<void> _cacheWrites = Future<void>.value();
 
   /// 首帧优先取内存或磁盘快照；网络刷新由 OverviewController 在后台触发。
   Overview? cachedOverviewNow({DateTime? day}) {
@@ -119,25 +122,73 @@ class DashboardRepository {
     try {
       final value = Overview.fromJson(json);
       _cache[cacheKey] = _OverviewCacheEntry(value, DateTime.now());
-      await _ref
-          .read(overviewCacheProvider)
-          .write(scope: scope, day: day, payload: json);
+      // 磁盘快照只服务下一次冷启动；不要让它挡住这次已经拿到的数据上屏。
+      _scheduleCacheWrite(
+        cacheKey: cacheKey,
+        scope: scope,
+        day: day,
+        payload: json,
+        value: value,
+      );
       return value;
     } on Object {
       throw const ApiFailure(ApiFailureKind.badResponse, '数据格式不完整，请确认服务器版本');
     }
   }
 
-  Future<List<Overview>> overviewRange({
+  /// 写入串行化；旧请求晚到时不能覆盖已经展示的新快照。
+  void _scheduleCacheWrite({
+    required String cacheKey,
+    required String scope,
+    required DateTime? day,
+    required Map<String, dynamic> payload,
+    required Overview value,
+  }) {
+    final cache = _ref.read(overviewCacheProvider);
+    _cacheWrites = _cacheWrites
+        .then((_) async {
+          if (!identical(_cache[cacheKey]?.value, value)) return;
+          await cache.write(scope: scope, day: day, payload: payload);
+        })
+        .catchError((Object _) {});
+  }
+
+  /// 近 N 天趋势。首页和详情页会请求同一段范围，
+  /// 这里做短时缓存 + 并发合并，避免同一次点击重复打后端。
+  Future<List<Overview>> overviewRange({required DateTime end, int days = 7}) {
+    final scope = _ref.read(accountScopeProvider);
+    final safeDays = days.clamp(1, 31);
+    final key = '$scope|${fmtIsoDay(end)}|$safeDays';
+    final cached = _rangeCache[key];
+    if (cached != null &&
+        DateTime.now().difference(cached.loadedAt) <
+            const Duration(seconds: 30)) {
+      return Future.value(cached.value);
+    }
+    final pending = _rangeInflight[key];
+    if (pending != null) return pending;
+    final future = _fetchOverviewRange(end: end, days: safeDays)
+        .then((values) {
+          _rangeCache[key] = _RangeCacheEntry(values, DateTime.now());
+          return values;
+        })
+        .whenComplete(() {
+          _rangeInflight.remove(key);
+        });
+    _rangeInflight[key] = future;
+    return future;
+  }
+
+  Future<List<Overview>> _fetchOverviewRange({
     required DateTime end,
-    int days = 7,
+    required int days,
   }) async {
     try {
       final json = await _ref
           .read(apiClientProvider)
           .getJson(
             '/api/v1/overview/range',
-            query: {'end': fmtIsoDay(end), 'days': days.clamp(1, 31)},
+            query: {'end': fmtIsoDay(end), 'days': days},
           );
       final raw = json['days'];
       if (raw is! List) {
@@ -216,5 +267,12 @@ class _OverviewCacheEntry {
   const _OverviewCacheEntry(this.value, this.loadedAt);
 
   final Overview value;
+  final DateTime loadedAt;
+}
+
+class _RangeCacheEntry {
+  const _RangeCacheEntry(this.value, this.loadedAt);
+
+  final List<Overview> value;
   final DateTime loadedAt;
 }

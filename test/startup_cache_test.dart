@@ -89,6 +89,26 @@ class _FakeApiClient extends ApiClient {
   }
 }
 
+class _ControlledApiClient extends ApiClient {
+  _ControlledApiClient() : super(baseUrl: 'http://10.0.0.2:8000');
+
+  final overviewRequests = <Completer<Map<String, dynamic>>>[];
+
+  @override
+  Future<Map<String, dynamic>> getJson(
+    String path, {
+    Map<String, dynamic>? query,
+    bool authenticated = true,
+  }) {
+    if (path == '/api/v1/overview') {
+      final request = Completer<Map<String, dynamic>>();
+      overviewRequests.add(request);
+      return request.future;
+    }
+    return Future.value(<String, dynamic>{});
+  }
+}
+
 class _FakeAuthRepository extends AuthRepository {
   _FakeAuthRepository(super.ref, this.onMe);
 
@@ -153,6 +173,89 @@ void main() {
     await _flush();
     expect(api.overviewCalls, 1);
     expect(container.read(overviewProvider).value?.energy.intake, 2222);
+  });
+
+  test('缓存后台刷新只发一个请求，并在刷新期间显示状态', () async {
+    final prefs = await SharedPreferences.getInstance();
+    final store = await _storedSession();
+    final today = DateTime.now();
+    final cache = OverviewCache(prefs);
+    await cache.write(
+      scope: store.dataScope,
+      day: null,
+      payload: _payload(day: today, intake: 1111, today: true),
+    );
+    final api = _ControlledApiClient();
+    final container = ProviderContainer(
+      overrides: [
+        tokenStoreProvider.overrideWithValue(store),
+        sharedPreferencesProvider.overrideWithValue(prefs),
+        apiClientProvider.overrideWithValue(api),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    final first = container.read(overviewProvider);
+    expect(first.value?.energy.intake, 1111);
+    await Future<void>.delayed(Duration.zero);
+    expect(container.read(overviewRefreshingProvider), isTrue);
+
+    final refresh = container.read(overviewProvider.notifier).refresh();
+    expect(api.overviewRequests, hasLength(1));
+    api.overviewRequests.single.complete(
+      _payload(day: today, intake: 2222, today: true),
+    );
+    await refresh;
+    await _flush();
+
+    expect(api.overviewRequests, hasLength(1));
+    expect(container.read(overviewProvider).value?.energy.intake, 2222);
+    await Future<void>.delayed(const Duration(milliseconds: 500));
+    expect(container.read(overviewRefreshingProvider), isFalse);
+  });
+
+  test('推送后的强制刷新会重新请求并丢弃推送前的旧响应', () async {
+    final prefs = await SharedPreferences.getInstance();
+    final store = await _storedSession();
+    final today = DateTime.now();
+    final cache = OverviewCache(prefs);
+    await cache.write(
+      scope: store.dataScope,
+      day: null,
+      payload: _payload(day: today, intake: 1111, today: true),
+    );
+    final api = _ControlledApiClient();
+    final container = ProviderContainer(
+      overrides: [
+        tokenStoreProvider.overrideWithValue(store),
+        sharedPreferencesProvider.overrideWithValue(prefs),
+        apiClientProvider.overrideWithValue(api),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    container.read(overviewProvider);
+    await Future<void>.delayed(Duration.zero);
+    expect(api.overviewRequests, hasLength(1));
+
+    final forced = container
+        .read(overviewProvider.notifier)
+        .refresh(force: true);
+    expect(api.overviewRequests, hasLength(2));
+    api.overviewRequests[1].complete(
+      _payload(day: today, intake: 3333, today: true),
+    );
+    await forced;
+    await _flush();
+    expect(container.read(overviewProvider).value?.energy.intake, 3333);
+
+    api.overviewRequests[0].complete(
+      _payload(day: today, intake: 2222, today: true),
+    );
+    await _flush();
+    expect(container.read(overviewProvider).value?.energy.intake, 3333);
+    await Future<void>.delayed(const Duration(milliseconds: 500));
+    expect(container.read(overviewRefreshingProvider), isFalse);
   });
 
   test('有缓存令牌时会话首帧即登录态，后台再更新资料', () async {
