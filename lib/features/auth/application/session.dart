@@ -153,9 +153,19 @@ class SessionController extends AsyncNotifier<SessionState> {
       return await repository.me();
     } on ApiFailure catch (failure) {
       if (failure.isUnauthorized) rethrow;
+      // 只有“这个地址连不上”才换地址；5xx、解析失败、限流都不该把
+      // 旧服务器签发的 Bearer 令牌发到另一个域名。
+      if (!failure.isUnreachable) rethrow;
       final fallback = ApiClient.normalizeBaseUrl(AppConfig.defaultBaseUrl);
       final current = ApiClient.normalizeBaseUrl(ref.read(serverUrlProvider));
       if (fallback.isEmpty || fallback == current) rethrow;
+      // 换服务器前先丢掉旧令牌：凭据不跨域名携带，重试若失败就正常走重新登录。
+      try {
+        await ref.read(tokenStoreProvider).clearToken();
+      } on TokenClearFailure catch (clearFailure) {
+        debugPrint('[session] 切换服务器前清理令牌失败: ${clearFailure.message}');
+        rethrow;
+      }
       await ref.read(serverUrlProvider.notifier).save(fallback);
       return repository.me();
     }

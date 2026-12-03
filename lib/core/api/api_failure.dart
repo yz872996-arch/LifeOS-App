@@ -22,6 +22,10 @@ class ApiFailure implements Exception {
 
   bool get isUnauthorized => kind == ApiFailureKind.unauthorized;
 
+  /// 目标地址连不上（断网、域名失效、超时）。
+  bool get isUnreachable =>
+      kind == ApiFailureKind.network || kind == ApiFailureKind.timeout;
+
   factory ApiFailure.fromDio(DioException error) {
     switch (error.type) {
       case DioExceptionType.connectionTimeout:
