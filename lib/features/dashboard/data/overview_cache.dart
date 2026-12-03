@@ -40,6 +40,13 @@ class OverviewCache {
     return _decode(prefs.getString(keyFor(scope)), day);
   }
 
+  /// 缓存条目写入时刻（同步）。用于离线时告诉用户"这是几点的快照"。
+  DateTime? readFetchedAtNow({required String scope, DateTime? day}) {
+    final prefs = _prefs;
+    if (prefs == null) return null;
+    return _decodeEntryTime(prefs.getString(keyFor(scope)), day);
+  }
+
   /// 测试或尚未注入实例时走异步兜底。
   Future<Overview?> read({required String scope, DateTime? day}) async {
     final immediate = readNow(scope: scope, day: day);
@@ -107,6 +114,19 @@ class OverviewCache {
       final expected = requestedDay ?? now;
       if (!_sameDay(overview.date, expected)) return null;
       return overview;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  DateTime? _decodeEntryTime(String? raw, DateTime? requestedDay) {
+    if (raw == null || raw.isEmpty) return null;
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) return null;
+      final entry = decoded[slotFor(requestedDay)];
+      if (entry is! Map) return null;
+      return DateTime.tryParse((entry['at'] ?? '').toString())?.toLocal();
     } catch (_) {
       return null;
     }

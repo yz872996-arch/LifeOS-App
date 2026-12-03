@@ -91,6 +91,14 @@ class DashboardRepository {
     return disk;
   }
 
+  /// 磁盘快照的写入时刻：离线横幅靠它说清"这是几点的数据"。
+  DateTime? cachedOverviewFetchedAtNow({DateTime? day}) {
+    final scope = _ref.read(accountScopeProvider);
+    return _ref
+        .read(overviewCacheProvider)
+        .readFetchedAtNow(scope: scope, day: day);
+  }
+
   Future<Overview> overview({DateTime? day, bool fresh = false}) async {
     final scope = _ref.read(accountScopeProvider);
     final requested = day == null ? 'today' : fmtIsoDay(day);

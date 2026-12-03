@@ -9,9 +9,11 @@ import '../core/ui/liquid_glass.dart';
 import '../core/ui/motion.dart';
 import '../features/auth/application/session.dart';
 import '../features/appearance/application/backdrop_settings.dart';
+import '../features/dashboard/application/data_freshness.dart';
 import '../features/dashboard/application/overview_controller.dart';
 import '../features/dashboard/application/overview_refresh_policy.dart';
 import '../features/dashboard/data/overview_cache.dart';
+import '../features/sources/application/phone_health_controller.dart';
 import '../features/settings/application/theme_settings.dart';
 import 'router.dart';
 
@@ -42,20 +44,29 @@ class _LifeOsAppState extends ConsumerState<LifeOsApp>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState lifecycle) {
-    if (lifecycle == AppLifecycleState.resumed) {
-      final now = DateTime.now();
-      final shouldRefresh = shouldRefreshOverviewOnResume(
-        now: now,
-        lastObservedDay: _observedDay,
-        selectedDay: ref.read(selectedDayProvider),
-        lastRefreshAt: _lastOverviewRefreshAt,
-      );
-      _observedDay = _dayOnly(now);
-      if (shouldRefresh) {
-        _lastOverviewRefreshAt = now;
-        _refreshOverview();
-      }
+    if (lifecycle != AppLifecycleState.resumed) return;
+    final now = DateTime.now();
+    final shouldRefresh = shouldRefreshOverviewOnResume(
+      now: now,
+      lastObservedDay: _observedDay,
+      selectedDay: ref.read(selectedDayProvider),
+      lastRefreshAt: _lastOverviewRefreshAt,
+    );
+    _observedDay = _dayOnly(now);
+    if (shouldRefresh) _lastOverviewRefreshAt = now;
+    unawaited(_syncThenRefresh(shouldRefresh));
+  }
+
+  /// 先把手机端采集的数据推上去，再拉概览；顺序反了会先读到推送前的旧值。
+  Future<void> _syncThenRefresh(bool shouldRefresh) async {
+    final session = ref.read(sessionProvider).value;
+    if (session?.signedIn != true) return;
+    try {
+      await ref.read(phoneHealthProvider.notifier).syncIfEnabled();
+    } catch (_) {
+      // 平台不支持、或用户没开手机采集：静默跳过，别打断首页。
     }
+    if (shouldRefresh) _refreshOverview();
   }
 
   void _refreshOverview() {
@@ -73,6 +84,7 @@ class _LifeOsAppState extends ConsumerState<LifeOsApp>
     ref.listen<String>(accountScopeProvider, (previous, next) {
       if (previous != null && previous != next) {
         unawaited(ref.read(overviewCacheProvider).clearScope(previous));
+        ref.read(lastSyncedAtProvider.notifier).reset();
       }
     });
     return MaterialApp.router(

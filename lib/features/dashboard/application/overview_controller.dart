@@ -7,6 +7,7 @@ import '../../../core/auth/token_store.dart';
 import '../../../core/platform/app_startup_diagnostics.dart';
 import '../../../core/ui/format.dart';
 import '../../auth/application/session.dart';
+import 'data_freshness.dart';
 import 'day_override.dart';
 import '../data/dashboard_repository.dart';
 import '../domain/overview.dart';
@@ -81,6 +82,14 @@ class OverviewController extends AsyncNotifier<Overview> {
     final immediate = repository.cachedOverviewNow(day: day);
     if (immediate != null) {
       AppStartupDiagnostics.markDataReady();
+      // build() 期间不能改别的 provider，缓存时刻这一笔推迟到本轮之后。
+      final cachedAt = repository.cachedOverviewFetchedAtNow(day: day);
+      if (cachedAt != null) {
+        scheduleMicrotask(() {
+          if (!ref.mounted) return;
+          ref.read(lastSyncedAtProvider.notifier).seed(cachedAt);
+        });
+      }
       unawaited(_applyOutcome(_capture(_load(day, fresh: true)), generation));
       return immediate;
     }
@@ -96,6 +105,13 @@ class OverviewController extends AsyncNotifier<Overview> {
     if (cached != null) {
       if (ref.mounted && generation == _generation) {
         AppStartupDiagnostics.markDataReady();
+        ref
+            .read(lastSyncedAtProvider.notifier)
+            .seed(
+              ref
+                  .read(dashboardRepositoryProvider)
+                  .cachedOverviewFetchedAtNow(day: day),
+            );
         unawaited(_applyOutcome(network, generation));
       }
       return cached;
@@ -179,6 +195,7 @@ class OverviewController extends AsyncNotifier<Overview> {
       final overview = await ref
           .read(dashboardRepositoryProvider)
           .overview(day: day, fresh: fresh);
+      ref.read(lastSyncedAtProvider.notifier).mark(DateTime.now());
       // 新数据入库后，未锁定的手动修正自动让位。
       unawaited(ref.read(dayOverrideProvider.notifier).reconcile(overview));
       return overview;

@@ -10,6 +10,7 @@ import '../../../core/ui/format.dart';
 import '../../../core/ui/liquid_glass.dart';
 import '../../../core/ui/motion.dart';
 import '../../auth/application/session.dart';
+import '../application/data_freshness.dart';
 import '../application/day_override.dart';
 import '../application/overview_controller.dart';
 import '../domain/overview.dart';
@@ -26,6 +27,13 @@ class OverviewScreen extends ConsumerWidget {
     final session = ref.watch(sessionProvider).value;
     final overviewAsync = ref.watch(effectiveOverviewProvider);
     final refreshing = ref.watch(overviewRefreshingProvider);
+    final offline = session?.offline ?? false;
+    final notice = offline
+        ? offlineNoticeText(
+            failure: session?.notice,
+            syncedAt: ref.watch(lastSyncedAtProvider),
+          )
+        : null;
 
     return LifeRefreshIndicator(
       refreshing: refreshing,
@@ -42,8 +50,8 @@ class OverviewScreen extends ConsumerWidget {
         data: (overview) => _ScrollBody(
           child: _OverviewBody(
             overview: overview,
-            offline: session?.offline ?? false,
-            notice: session?.notice,
+            offline: offline,
+            notice: notice,
           ),
         ),
       ),
@@ -59,6 +67,13 @@ class TotalsScreen extends ConsumerWidget {
     final session = ref.watch(sessionProvider).value;
     final overviewAsync = ref.watch(effectiveOverviewProvider);
     final refreshing = ref.watch(overviewRefreshingProvider);
+    final offline = session?.offline ?? false;
+    final notice = offline
+        ? offlineNoticeText(
+            failure: session?.notice,
+            syncedAt: ref.watch(lastSyncedAtProvider),
+          )
+        : null;
 
     return LifeRefreshIndicator(
       refreshing: refreshing,
@@ -75,8 +90,8 @@ class TotalsScreen extends ConsumerWidget {
         data: (overview) => _ScrollBody(
           child: _DashboardBody(
             overview: overview,
-            offline: session?.offline ?? false,
-            notice: session?.notice,
+            offline: offline,
+            notice: notice,
             deviceLabel: session?.device?.label,
             trends:
                 ref.watch(overviewTrendProvider).value ?? const <Overview>[],
