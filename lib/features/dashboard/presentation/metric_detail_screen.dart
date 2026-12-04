@@ -14,6 +14,7 @@ import '../../../core/ui/liquid_glass.dart';
 import '../../../core/ui/motion.dart';
 import '../../auth/application/session.dart';
 import '../../auth/data/auth_repository.dart';
+import '../../settings/application/ai_consent.dart';
 import '../data/dashboard_repository.dart';
 import '../domain/overview.dart';
 
@@ -256,6 +257,7 @@ String _insightCacheKey(String scope, MetricRequest request) =>
 /// 详情页 AI 解析。公开 provider 便于测试替换成受控结果。
 final metricInsightProvider = FutureProvider.autoDispose
     .family<MetricAnalysis?, MetricRequest>((ref, request) async {
+      if (!ref.watch(aiConsentProvider)) return null;
       final scope = ref.watch(accountScopeProvider);
       _insightCache.bindScope(scope);
       final cacheKey = _insightCacheKey(scope, request);

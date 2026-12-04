@@ -32,6 +32,17 @@ Future<void> main(List<String> args) async {
   final welcomeDone = await welcome;
   final prefs = await prefsFuture;
   final scope = store.dataScope;
+  // 概览快照改存系统安全存储；首次启动把旧版明文 prefs 迁移并删除。
+  final secureStore = FlutterSecureKeyValueStore(
+    const FlutterSecureStorage(),
+  );
+  await OverviewCache.migrateLegacy(prefs, secureStore);
+  String? cacheBlob;
+  try {
+    cacheBlob = await secureStore.read(OverviewCache.keyFor(scope));
+  } catch (_) {
+    cacheBlob = null;
+  }
   final themeInitial = ThemeSettingsController.read(prefs, scope: scope);
   final backdropInitial = BackdropSettingsController.read(prefs, scope: scope);
 
@@ -40,6 +51,10 @@ Future<void> main(List<String> args) async {
       overrides: [
         tokenStoreProvider.overrideWithValue(store),
         sharedPreferencesProvider.overrideWithValue(prefs),
+        overviewCacheSecureStoreProvider.overrideWithValue(secureStore),
+        overviewCacheSeedProvider.overrideWithValue(
+          OverviewCacheSeed(scope: scope, blob: cacheBlob),
+        ),
         firstRunStoreProvider.overrideWithValue(firstRun),
         welcomeDoneInitialProvider.overrideWithValue(welcomeDone),
         themeSettingsProvider.overrideWith(

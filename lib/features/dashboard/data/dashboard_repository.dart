@@ -5,6 +5,7 @@ import '../../../core/auth/token_store.dart';
 import '../../../core/cache/scoped_memory_cache.dart';
 import '../../../core/ui/format.dart';
 import '../../auth/data/auth_repository.dart';
+import '../../settings/application/ai_consent.dart';
 import '../domain/overview.dart';
 import 'overview_cache.dart';
 
@@ -28,6 +29,9 @@ final userGoalsProvider = FutureProvider.autoDispose<UserGoals>((ref) {
 final budgetInsightProvider = FutureProvider.autoDispose
     .family<String?, String>((ref, day) {
       ref.watch(accountScopeProvider);
+      if (!ref.watch(aiConsentProvider)) {
+        return Future<String?>.value(null);
+      }
       return ref.read(dashboardRepositoryProvider).budgetInsight(day);
     });
 

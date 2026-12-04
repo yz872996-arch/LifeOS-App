@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:crypto/crypto.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -18,11 +19,15 @@ final phoneHealthRepositoryProvider = Provider<PhoneHealthRepository>(
 class PhoneHealthRepository {
   PhoneHealthRepository(this._ref);
 
-  static const _syncPrefix = 'lifeos.phone_health.synced.v2.';
+  static const _syncPrefix = 'lifeos.phone_health.synced.v3.';
+  static const _legacySyncPrefix = 'lifeos.phone_health.synced.v2.';
 
   /// 退出登录时按作用域清理存储要用同一份前缀。
   static String syncPrefixFor(String scope) =>
       '$_syncPrefix${Uri.encodeComponent(scope)}.';
+
+  static String legacySyncPrefixFor(String scope) =>
+      '$_legacySyncPrefix${Uri.encodeComponent(scope)}.';
 
   final Ref _ref;
 
@@ -47,6 +52,7 @@ class PhoneHealthRepository {
 
     final prefs = await SharedPreferences.getInstance();
     final scope = _ref.read(accountScopeProvider);
+    await _purgeLegacyFingerprints(prefs, scope);
     final pending = <PhoneDaySummary>[];
     for (final summary in summaries) {
       final fingerprint = _fingerprint(summary);
@@ -80,7 +86,23 @@ class PhoneHealthRepository {
   }
 
   String _fingerprint(PhoneDaySummary summary) {
-    return jsonEncode(summary.toApiJson());
+    // 只留哈希做去重指纹；完整身体数据不落本机存储。
+    final raw = jsonEncode(summary.toApiJson());
+    return sha256.convert(utf8.encode(raw)).toString();
+  }
+
+  Future<void> _purgeLegacyFingerprints(
+    SharedPreferences prefs,
+    String scope,
+  ) async {
+    final prefix = legacySyncPrefixFor(scope);
+    final keys = prefs
+        .getKeys()
+        .where((key) => key.startsWith(prefix))
+        .toList(growable: false);
+    for (final key in keys) {
+      await prefs.remove(key);
+    }
   }
 }
 

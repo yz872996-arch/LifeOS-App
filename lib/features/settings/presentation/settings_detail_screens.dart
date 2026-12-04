@@ -9,9 +9,12 @@ import '../../../core/ui/format.dart';
 import '../../../core/ui/liquid_glass.dart';
 import '../../../core/ui/motion.dart';
 import '../../auth/application/session.dart';
+import '../../auth/application/scope_storage.dart';
 import '../../dashboard/application/overview_controller.dart';
 import '../../dashboard/data/dashboard_repository.dart';
 import '../../dashboard/data/overview_cache.dart';
+import '../../sources/application/phone_health_controller.dart';
+import '../application/ai_consent.dart';
 import '../application/theme_settings.dart';
 
 class ThemeSettingsScreen extends ConsumerWidget {
@@ -168,12 +171,15 @@ class PrivacySettingsScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final session = ref.watch(sessionProvider).value;
     final user = session?.user;
+    final aiAllowed = ref.watch(aiConsentProvider);
     final t = context.tokens;
     final rows = const [
       ('所有健康数据按 user_id 查询', '跨账户数据不会进入同一个结果集'),
       ('AI Prompt 只包含当前账户', 'facts、profile、chat_log 均按账户过滤'),
       ('AI 建议缓存按账户区分', '同一指标不会命中别人的缓存'),
       ('无有效会话时直接拒绝', '缺少 token 时返回 401，不做无身份猜测'),
+      ('本机健康快照加密存放', 'Keychain / Keystore 加密，不写明文偏好'),
+      ('Android 系统备份已关闭', '健康与账户数据不会随云备份或换机迁移带出'),
     ];
     return DetailScaffold(
       title: 'AI 与隐私',
@@ -248,6 +254,38 @@ class PrivacySettingsScreen extends ConsumerWidget {
                     ),
                     const SizedBox(height: AppSpacing.md),
                     ContentSurface(
+                      padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Text(
+                            '第三方 AI 解读',
+                            style: Theme.of(context).textTheme.bodyMedium
+                                ?.copyWith(fontWeight: FontWeight.w700),
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            '开启后，生成趋势解读和记账建议时会把近 30 天指标数值、'
+                            '性别/年龄/BMI 档案、当天饮食与支出摘要发送到 '
+                            'DeepSeek（api.deepseek.com）用于生成文字。'
+                            '关闭后只用本机规则，健康数据不出网。',
+                            style: Theme.of(context).textTheme.bodySmall
+                                ?.copyWith(color: t.textMuted, height: 1.5),
+                          ),
+                          const SizedBox(height: 4),
+                          SwitchListTile.adaptive(
+                            contentPadding: EdgeInsets.zero,
+                            title: const Text('允许发送健康摘要给 DeepSeek'),
+                            value: aiAllowed,
+                            onChanged: (value) => ref
+                                .read(aiConsentProvider.notifier)
+                                .setEnabled(value),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: AppSpacing.md),
+                    ContentSurface(
                       padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -291,8 +329,12 @@ class PrivacySettingsScreen extends ConsumerWidget {
     final messenger = ScaffoldMessenger.maybeOf(context);
     final scope = ref.read(accountScopeProvider);
     await ref.read(overviewCacheProvider).clearScope(scope);
+    await clearAccountLocalData(scope);
+    ref.invalidate(phoneHealthProvider);
     ref.invalidate(overviewProvider);
-    messenger?.showSnackBar(const SnackBar(content: Text('本机健康缓存已清除')));
+    messenger?.showSnackBar(
+      const SnackBar(content: Text('本机健康缓存与同步指纹已清除')),
+    );
   }
 }
 
