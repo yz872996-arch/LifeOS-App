@@ -28,69 +28,71 @@ class WelcomeScreen extends ConsumerWidget {
           child: LifeScrollSmoother(
             child: SingleChildScrollView(
               padding: const EdgeInsets.fromLTRB(20, 24, 20, 32),
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 480),
-                child: PageReveal(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Align(
-                        alignment: Alignment.centerLeft,
-                        child: LiquidGlass(
-                          padding: const EdgeInsets.fromLTRB(10, 8, 14, 8),
-                          borderRadius: BorderRadius.circular(AppRadius.pill),
-                          child: const BrandMark(size: 28),
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 480),
+                  child: PageReveal(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: LiquidGlass(
+                            padding: const EdgeInsets.fromLTRB(10, 8, 14, 8),
+                            borderRadius: BorderRadius.circular(AppRadius.pill),
+                            child: const BrandMark(size: 28),
+                          ),
                         ),
-                      ),
-                      const SizedBox(height: 34),
-                      Text(
-                        '先看看这台设备能做什么',
-                        style: Theme.of(context).textTheme.headlineMedium
-                            ?.copyWith(
-                              fontSize: 32,
-                              height: 1.16,
-                              fontWeight: FontWeight.w800,
-                            ),
-                      ),
-                      const SizedBox(height: AppSpacing.sm),
-                      Text(
-                        '首次打开会自动检查健康通道和系统能力。检测只在本机完成，结果用于给出最合适的接入路径。',
-                        style: Theme.of(context).textTheme.bodyMedium
-                            ?.copyWith(color: t.textMuted, height: 1.65),
-                      ),
-                      const SizedBox(height: 22),
-                      async.when(
-                        loading: () => const _Detecting(),
-                        error: (_, _) => _ProbeError(
-                          onRetry: () => ref.invalidate(sourcesProvider),
+                        const SizedBox(height: 34),
+                        Text(
+                          '先看看这台设备能做什么',
+                          style: Theme.of(context).textTheme.headlineMedium
+                              ?.copyWith(
+                                fontSize: 32,
+                                height: 1.16,
+                                fontWeight: FontWeight.w800,
+                              ),
                         ),
-                        data: (state) => _Summary(state: state),
-                      ),
-                      const SizedBox(height: 22),
-                      SpringActionButton(
-                        label: '登录或注册',
-                        icon: Icons.login_rounded,
-                        onPressed: () async {
-                          await ref
-                              .read(welcomeDoneProvider.notifier)
-                              .complete();
-                          if (context.mounted) context.go('/auth');
-                        },
-                      ),
-                      const SizedBox(height: 7),
-                      TextButton.icon(
-                        onPressed: () => ref.invalidate(sourcesProvider),
-                        icon: const Icon(Icons.refresh_rounded, size: 16),
-                        label: const Text('重新检测'),
-                      ),
-                      const SizedBox(height: 5),
-                      Text(
-                        '登录后仍可在「设置 · 数据」重新评估。',
-                        textAlign: TextAlign.center,
-                        style: Theme.of(context).textTheme.bodySmall
-                            ?.copyWith(color: t.textMuted),
-                      ),
-                    ],
+                        const SizedBox(height: AppSpacing.sm),
+                        Text(
+                          '首次打开会自动检查健康通道和系统能力。检测只在本机完成，结果用于给出最合适的接入路径。',
+                          style: Theme.of(context).textTheme.bodyMedium
+                              ?.copyWith(color: t.textMuted, height: 1.65),
+                        ),
+                        const SizedBox(height: 22),
+                        async.when(
+                          loading: () => const _Detecting(),
+                          error: (_, _) => _ProbeError(
+                            onRetry: () => ref.invalidate(sourcesProvider),
+                          ),
+                          data: (state) => _Summary(state: state),
+                        ),
+                        const SizedBox(height: 22),
+                        SpringActionButton(
+                          label: '登录或注册',
+                          icon: Icons.login_rounded,
+                          onPressed: () async {
+                            await ref
+                                .read(welcomeDoneProvider.notifier)
+                                .complete();
+                            if (context.mounted) context.go('/auth');
+                          },
+                        ),
+                        const SizedBox(height: 7),
+                        TextButton.icon(
+                          onPressed: () => ref.invalidate(sourcesProvider),
+                          icon: const Icon(Icons.refresh_rounded, size: 16),
+                          label: const Text('重新检测'),
+                        ),
+                        const SizedBox(height: 5),
+                        Text(
+                          '登录后仍可在「设置 · 数据」重新评估。',
+                          textAlign: TextAlign.center,
+                          style: Theme.of(context).textTheme.bodySmall
+                              ?.copyWith(color: t.textMuted),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),

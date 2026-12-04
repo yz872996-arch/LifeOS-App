@@ -217,278 +217,285 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
           child: LifeScrollSmoother(
             child: SingleChildScrollView(
               padding: const EdgeInsets.fromLTRB(20, 22, 20, 36),
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 480),
-                child: PageReveal(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Wrap(
-                        alignment: WrapAlignment.spaceBetween,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        spacing: AppSpacing.sm,
-                        runSpacing: AppSpacing.sm,
-                        children: [
-                          LiquidGlass(
-                            padding: const EdgeInsets.fromLTRB(10, 8, 14, 8),
-                            borderRadius: BorderRadius.circular(AppRadius.pill),
-                            child: const BrandMark(size: 28),
-                          ),
-                          _ServerPill(
-                            address: _server.text,
-                            busy: _discovering,
-                            onEdit: _editServer,
-                            onDiscover: _discoverServer,
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 480),
+                  child: PageReveal(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Wrap(
+                          alignment: WrapAlignment.spaceBetween,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          spacing: AppSpacing.sm,
+                          runSpacing: AppSpacing.sm,
+                          children: [
+                            LiquidGlass(
+                              padding: const EdgeInsets.fromLTRB(10, 8, 14, 8),
+                              borderRadius: BorderRadius.circular(
+                                AppRadius.pill,
+                              ),
+                              child: const BrandMark(size: 28),
+                            ),
+                            _ServerPill(
+                              address: _server.text,
+                              busy: _discovering,
+                              onEdit: _editServer,
+                              onDiscover: _discoverServer,
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 32),
+                        Text(
+                          isRegister ? '建立你的家庭空间' : '欢迎回来',
+                          style: Theme.of(context).textTheme.headlineMedium
+                              ?.copyWith(
+                                fontSize: 32,
+                                height: 1.16,
+                                fontWeight: FontWeight.w800,
+                              ),
+                        ),
+                        const SizedBox(height: AppSpacing.sm),
+                        Text(
+                          isRegister
+                              ? '第一台电脑创建家庭，之后用邀请码把家人接进来。'
+                              : '用家庭账号登录，健康、记账和计划会在所有设备同步。',
+                          style: Theme.of(context).textTheme.bodyMedium
+                              ?.copyWith(color: t.textMuted, height: 1.65),
+                        ),
+                        if (plaintext) ...[
+                          const SizedBox(height: AppSpacing.md),
+                          _AuthBanner(
+                            icon: Icons.wifi_tethering_error_rounded,
+                            text:
+                                '当前为明文局域网连接，密码和会话可能被同一 '
+                                'Wi-Fi 下其他设备截获。建议改用 HTTPS 地址。',
+                            color: t.amber,
                           ),
                         ],
-                      ),
-                      const SizedBox(height: 32),
-                      Text(
-                        isRegister ? '建立你的家庭空间' : '欢迎回来',
-                        style: Theme.of(context).textTheme.headlineMedium
-                            ?.copyWith(
-                              fontSize: 32,
-                              height: 1.16,
-                              fontWeight: FontWeight.w800,
-                            ),
-                      ),
-                      const SizedBox(height: AppSpacing.sm),
-                      Text(
-                        isRegister
-                            ? '第一台电脑创建家庭，之后用邀请码把家人接进来。'
-                            : '用家庭账号登录，健康、记账和计划会在所有设备同步。',
-                        style: Theme.of(context).textTheme.bodyMedium
-                            ?.copyWith(color: t.textMuted, height: 1.65),
-                      ),
-                      if (plaintext) ...[
-                        const SizedBox(height: AppSpacing.md),
-                        _AuthBanner(
-                          icon: Icons.wifi_tethering_error_rounded,
-                          text:
-                              '当前为明文局域网连接，密码和会话可能被同一 '
-                              'Wi-Fi 下其他设备截获。建议改用 HTTPS 地址。',
-                          color: t.amber,
-                        ),
-                      ],
-                      const SizedBox(height: 22),
-                      if (notice != null && notice.isNotEmpty) ...[
-                        _AuthBanner(
-                          icon: Icons.info_outline_rounded,
-                          text: notice,
-                          color: t.info,
-                        ),
-                        const SizedBox(height: AppSpacing.md),
-                      ],
-                      ContentSurface(
-                        role: ContentSurfaceRole.hero,
-                        padding: const EdgeInsets.fromLTRB(16, 16, 16, 18),
-                        child: Form(
-                          key: _formKey,
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              SegmentedButton<_AuthMode>(
-                                segments: const [
-                                  ButtonSegment(
-                                    value: _AuthMode.login,
-                                    label: Text('登录'),
-                                    icon: Icon(Icons.login_rounded, size: 17),
-                                  ),
-                                  ButtonSegment(
-                                    value: _AuthMode.register,
-                                    label: Text('注册'),
-                                    icon: Icon(
-                                      Icons.person_add_alt_1_rounded,
-                                      size: 17,
+                        const SizedBox(height: 22),
+                        if (notice != null && notice.isNotEmpty) ...[
+                          _AuthBanner(
+                            icon: Icons.info_outline_rounded,
+                            text: notice,
+                            color: t.info,
+                          ),
+                          const SizedBox(height: AppSpacing.md),
+                        ],
+                        ContentSurface(
+                          role: ContentSurfaceRole.hero,
+                          padding: const EdgeInsets.fromLTRB(16, 16, 16, 18),
+                          child: Form(
+                            key: _formKey,
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                SegmentedButton<_AuthMode>(
+                                  segments: const [
+                                    ButtonSegment(
+                                      value: _AuthMode.login,
+                                      label: Text('登录'),
+                                      icon: Icon(Icons.login_rounded, size: 17),
                                     ),
+                                    ButtonSegment(
+                                      value: _AuthMode.register,
+                                      label: Text('注册'),
+                                      icon: Icon(
+                                        Icons.person_add_alt_1_rounded,
+                                        size: 17,
+                                      ),
+                                    ),
+                                  ],
+                                  selected: {_mode},
+                                  showSelectedIcon: false,
+                                  onSelectionChanged: (value) =>
+                                      _switchMode(value.first),
+                                ),
+                                const SizedBox(height: 18),
+                                if (isRegister) ...[
+                                  TextFormField(
+                                    controller: _displayName,
+                                    textInputAction: TextInputAction.next,
+                                    maxLength: 24,
+                                    decoration: const InputDecoration(
+                                      labelText: '显示名称',
+                                      hintText: '家人看到的名字',
+                                      counterText: '',
+                                      prefixIcon: Icon(
+                                        Icons.badge_outlined,
+                                        size: 19,
+                                      ),
+                                    ),
+                                    validator: (value) {
+                                      if ((value ?? '').trim().isEmpty) {
+                                        return '请填写显示名称';
+                                      }
+                                      return null;
+                                    },
                                   ),
+                                  const SizedBox(height: AppSpacing.sm),
                                 ],
-                                selected: {_mode},
-                                showSelectedIcon: false,
-                                onSelectionChanged: (value) =>
-                                    _switchMode(value.first),
-                              ),
-                              const SizedBox(height: 18),
-                              if (isRegister) ...[
                                 TextFormField(
-                                  controller: _displayName,
+                                  controller: _username,
+                                  autocorrect: false,
+                                  enableSuggestions: false,
+                                  autofillHints: const [AutofillHints.username],
                                   textInputAction: TextInputAction.next,
                                   maxLength: 24,
                                   decoration: const InputDecoration(
-                                    labelText: '显示名称',
-                                    hintText: '家人看到的名字',
+                                    labelText: '登录账号',
+                                    hintText: '文字、数字或下划线',
                                     counterText: '',
                                     prefixIcon: Icon(
-                                      Icons.badge_outlined,
+                                      Icons.alternate_email_rounded,
                                       size: 19,
                                     ),
                                   ),
                                   validator: (value) {
-                                    if ((value ?? '').trim().isEmpty) {
-                                      return '请填写显示名称';
-                                    }
+                                    final text = (value ?? '').trim();
+                                    if (text.length < 3) return '账号至少 3 个字符';
                                     return null;
                                   },
                                 ),
                                 const SizedBox(height: AppSpacing.sm),
-                              ],
-                              TextFormField(
-                                controller: _username,
-                                autocorrect: false,
-                                enableSuggestions: false,
-                                autofillHints: const [AutofillHints.username],
-                                textInputAction: TextInputAction.next,
-                                maxLength: 24,
-                                decoration: const InputDecoration(
-                                  labelText: '登录账号',
-                                  hintText: '文字、数字或下划线',
-                                  counterText: '',
-                                  prefixIcon: Icon(
-                                    Icons.alternate_email_rounded,
-                                    size: 19,
-                                  ),
-                                ),
-                                validator: (value) {
-                                  final text = (value ?? '').trim();
-                                  if (text.length < 3) return '账号至少 3 个字符';
-                                  return null;
-                                },
-                              ),
-                              const SizedBox(height: AppSpacing.sm),
-                              TextFormField(
-                                controller: _password,
-                                obscureText: _obscurePassword,
-                                autofillHints: [
-                                  isRegister
-                                      ? AutofillHints.newPassword
-                                      : AutofillHints.password,
-                                ],
-                                textInputAction: isRegister
-                                    ? TextInputAction.next
-                                    : TextInputAction.done,
-                                decoration: InputDecoration(
-                                  labelText: '密码',
-                                  hintText: isRegister ? '至少 8 位' : null,
-                                  prefixIcon: const Icon(
-                                    Icons.lock_outline_rounded,
-                                    size: 19,
-                                  ),
-                                  suffixIcon: IconButton(
-                                    tooltip: _obscurePassword ? '显示密码' : '隐藏密码',
-                                    onPressed: () => setState(
-                                      () =>
-                                          _obscurePassword = !_obscurePassword,
-                                    ),
-                                    icon: Icon(
-                                      _obscurePassword
-                                          ? Icons.visibility_outlined
-                                          : Icons.visibility_off_outlined,
-                                      size: 19,
-                                    ),
-                                  ),
-                                ),
-                                validator: (value) {
-                                  final text = value ?? '';
-                                  if (text.isEmpty) return '请输入密码';
-                                  if (isRegister && text.length < 8) {
-                                    return '密码至少 8 位';
-                                  }
-                                  return null;
-                                },
-                                onFieldSubmitted: (_) {
-                                  if (!isRegister) _submit();
-                                },
-                              ),
-                              if (isRegister) ...[
-                                const SizedBox(height: AppSpacing.sm),
                                 TextFormField(
-                                  controller: _inviteCode,
-                                  autocorrect: false,
-                                  textCapitalization:
-                                      TextCapitalization.characters,
-                                  textInputAction: TextInputAction.done,
-                                  maxLength: 16,
-                                  style: const TextStyle(
-                                    fontSize: 17,
-                                    letterSpacing: 1.6,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                  inputFormatters: [
-                                    FilteringTextInputFormatter.allow(
-                                      RegExp('[a-zA-Z0-9]'),
-                                    ),
-                                    TextInputFormatter.withFunction(
-                                      (oldValue, newValue) => newValue.copyWith(
-                                        text: newValue.text.toUpperCase(),
-                                      ),
-                                    ),
+                                  controller: _password,
+                                  obscureText: _obscurePassword,
+                                  autofillHints: [
+                                    isRegister
+                                        ? AutofillHints.newPassword
+                                        : AutofillHints.password,
                                   ],
-                                  decoration: const InputDecoration(
-                                    labelText: '家庭邀请码',
-                                    hintText: '首次创建家庭可留空',
-                                    counterText: '',
-                                    prefixIcon: Icon(
-                                      Icons.key_rounded,
+                                  textInputAction: isRegister
+                                      ? TextInputAction.next
+                                      : TextInputAction.done,
+                                  decoration: InputDecoration(
+                                    labelText: '密码',
+                                    hintText: isRegister ? '至少 8 位' : null,
+                                    prefixIcon: const Icon(
+                                      Icons.lock_outline_rounded,
                                       size: 19,
                                     ),
+                                    suffixIcon: IconButton(
+                                      tooltip: _obscurePassword
+                                          ? '显示密码'
+                                          : '隐藏密码',
+                                      onPressed: () => setState(
+                                        () => _obscurePassword =
+                                            !_obscurePassword,
+                                      ),
+                                      icon: Icon(
+                                        _obscurePassword
+                                            ? Icons.visibility_outlined
+                                            : Icons.visibility_off_outlined,
+                                        size: 19,
+                                      ),
+                                    ),
                                   ),
-                                  onFieldSubmitted: (_) => _submit(),
+                                  validator: (value) {
+                                    final text = value ?? '';
+                                    if (text.isEmpty) return '请输入密码';
+                                    if (isRegister && text.length < 8) {
+                                      return '密码至少 8 位';
+                                    }
+                                    return null;
+                                  },
+                                  onFieldSubmitted: (_) {
+                                    if (!isRegister) _submit();
+                                  },
                                 ),
-                                const SizedBox(height: AppSpacing.xs),
-                                Text(
-                                  '只有第一次在家庭电脑上注册会创建新家庭；'
-                                  '已有家庭必须填写管理员生成的邀请码。',
-                                  style: Theme.of(context).textTheme.bodySmall
-                                      ?.copyWith(
-                                        color: t.textMuted,
-                                        height: 1.5,
+                                if (isRegister) ...[
+                                  const SizedBox(height: AppSpacing.sm),
+                                  TextFormField(
+                                    controller: _inviteCode,
+                                    autocorrect: false,
+                                    textCapitalization:
+                                        TextCapitalization.characters,
+                                    textInputAction: TextInputAction.done,
+                                    maxLength: 16,
+                                    style: const TextStyle(
+                                      fontSize: 17,
+                                      letterSpacing: 1.6,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                    inputFormatters: [
+                                      FilteringTextInputFormatter.allow(
+                                        RegExp('[a-zA-Z0-9]'),
                                       ),
+                                      TextInputFormatter.withFunction(
+                                        (oldValue, newValue) =>
+                                            newValue.copyWith(
+                                              text: newValue.text.toUpperCase(),
+                                            ),
+                                      ),
+                                    ],
+                                    decoration: const InputDecoration(
+                                      labelText: '家庭邀请码',
+                                      hintText: '首次创建家庭可留空',
+                                      counterText: '',
+                                      prefixIcon: Icon(
+                                        Icons.key_rounded,
+                                        size: 19,
+                                      ),
+                                    ),
+                                    onFieldSubmitted: (_) => _submit(),
+                                  ),
+                                  const SizedBox(height: AppSpacing.xs),
+                                  Text(
+                                    '只有第一次在家庭电脑上注册会创建新家庭；'
+                                    '已有家庭必须填写管理员生成的邀请码。',
+                                    style: Theme.of(context).textTheme.bodySmall
+                                        ?.copyWith(
+                                          color: t.textMuted,
+                                          height: 1.5,
+                                        ),
+                                  ),
+                                ],
+                                if (_error != null) ...[
+                                  const SizedBox(height: AppSpacing.md),
+                                  _AuthBanner(
+                                    icon: Icons.error_outline_rounded,
+                                    text: _error!,
+                                    color: t.danger,
+                                  ),
+                                ],
+                                const SizedBox(height: AppSpacing.lg),
+                                SpringActionButton(
+                                  label: isRegister ? '创建账号' : '登录',
+                                  icon: isRegister
+                                      ? Icons.arrow_forward_rounded
+                                      : Icons.login_rounded,
+                                  loading: _submitting,
+                                  onPressed: _submitting ? null : _submit,
+                                ),
+                                const SizedBox(height: AppSpacing.sm),
+                                TextButton(
+                                  onPressed: _submitting
+                                      ? null
+                                      : () => _switchMode(
+                                          isRegister
+                                              ? _AuthMode.login
+                                              : _AuthMode.register,
+                                        ),
+                                  child: Text(
+                                    isRegister ? '已经有账号，去登录' : '第一次使用，创建家庭账号',
+                                  ),
                                 ),
                               ],
-                              if (_error != null) ...[
-                                const SizedBox(height: AppSpacing.md),
-                                _AuthBanner(
-                                  icon: Icons.error_outline_rounded,
-                                  text: _error!,
-                                  color: t.danger,
-                                ),
-                              ],
-                              const SizedBox(height: AppSpacing.lg),
-                              SpringActionButton(
-                                label: isRegister ? '创建账号' : '登录',
-                                icon: isRegister
-                                    ? Icons.arrow_forward_rounded
-                                    : Icons.login_rounded,
-                                loading: _submitting,
-                                onPressed: _submitting ? null : _submit,
-                              ),
-                              const SizedBox(height: AppSpacing.sm),
-                              TextButton(
-                                onPressed: _submitting
-                                    ? null
-                                    : () => _switchMode(
-                                        isRegister
-                                            ? _AuthMode.login
-                                            : _AuthMode.register,
-                                      ),
-                                child: Text(
-                                  isRegister ? '已经有账号，去登录' : '第一次使用，创建家庭账号',
-                                ),
-                              ),
-                            ],
+                            ),
                           ),
                         ),
-                      ),
-                      if (_serverNotice != null) ...[
-                        const SizedBox(height: AppSpacing.sm),
-                        Text(
-                          _serverNotice!,
-                          textAlign: TextAlign.center,
-                          style: Theme.of(context).textTheme.bodySmall
-                              ?.copyWith(color: t.textMuted),
-                        ),
+                        if (_serverNotice != null) ...[
+                          const SizedBox(height: AppSpacing.sm),
+                          Text(
+                            _serverNotice!,
+                            textAlign: TextAlign.center,
+                            style: Theme.of(context).textTheme.bodySmall
+                                ?.copyWith(color: t.textMuted),
+                          ),
+                        ],
                       ],
-                    ],
+                    ),
                   ),
                 ),
               ),
