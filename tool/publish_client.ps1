@@ -14,7 +14,7 @@ param(
 
     [string]$ServerData = "",
 
-    [string]$SigningKey = "D:\LifeOS-server\data\update_signing_key.pem",
+    [string]$SigningKey = (Join-Path $env:USERPROFILE ".lifeos\update_signing_key.pem"),
 
     [switch]$SkipBuild
 )

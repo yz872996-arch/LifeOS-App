@@ -67,6 +67,8 @@ app.*.map.json
 .env
 .env.*
 !/.env.example
+*.pem
+*.key
 
 # Generated platform build dirs
 /android/build/

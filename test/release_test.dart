@@ -98,7 +98,7 @@ void main() {
       'file': 'LifeOS-test.zip',
       'sha256':
           'd1e9052f80dea5b2e4f04fc35d45908b6749033a1edcb4bc14e17aee84be196d',
-      'signature': 'HDkUbuBZT2YSZb+6GNxO2dJqkEaDCkgWytMzQjXUZHxqMxsVQT3lw684/TbTxnhDZEqjS4FLGLOo8UoJQ6pDAw==',
+      'signature': 'ERaBzcXmfoW2fFJkHmExZ4DIhnvyqIkZqGA7oZZK1bl6qhhelashtSqMEVNcQg5XCDpQIuKjQoWayDuE/u+BCw==',
       'size': 19,
       'download_url': '/api/v1/releases/windows/LifeOS-test.zip',
     });
@@ -106,7 +106,7 @@ void main() {
     expect(
       await verifyReleaseSignature(
         release,
-        publicKeyBase64: 'qQbc3yb6kMMCQhF53sckbsRsJcmEamALr75+Jjk5AQw=',
+        publicKeyBase64: 'y7gMJFqWbBFlhnHDTNwFEuyLjEADi6J6f8nhWGLTukI=',
       ),
       isTrue,
     );
