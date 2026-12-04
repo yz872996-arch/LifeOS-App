@@ -33,9 +33,7 @@ Future<void> main(List<String> args) async {
   final prefs = await prefsFuture;
   final scope = store.dataScope;
   // 概览快照改存系统安全存储；首次启动把旧版明文 prefs 迁移并删除。
-  final secureStore = FlutterSecureKeyValueStore(
-    const FlutterSecureStorage(),
-  );
+  final secureStore = FlutterSecureKeyValueStore(const FlutterSecureStorage());
   await OverviewCache.migrateLegacy(prefs, secureStore);
   String? cacheBlob;
   try {

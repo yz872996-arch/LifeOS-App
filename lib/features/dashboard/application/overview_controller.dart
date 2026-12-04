@@ -26,7 +26,14 @@ class SelectedDayController extends Notifier<DateTime?> {
     return null;
   }
 
-  void select(DateTime? day) => state = day;
+  void select(DateTime? day) {
+    final next = day == null ? null : DateTime(day.year, day.month, day.day);
+    final prev = state;
+    // 同一天重复选中是空操作，否则会白白触发一次 overviewProvider 重建。
+    if (next == null && prev == null) return;
+    if (next != null && prev != null && next.isAtSameMomentAs(prev)) return;
+    state = next;
+  }
 }
 
 final overviewProvider = AsyncNotifierProvider<OverviewController, Overview>(

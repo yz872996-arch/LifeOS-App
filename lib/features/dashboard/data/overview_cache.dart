@@ -27,17 +27,15 @@ final overviewCacheSeedProvider = Provider<OverviewCacheSeed>(
   (ref) => const OverviewCacheSeed(),
 );
 
-final overviewCacheProvider = Provider<OverviewCache>(
-  (ref) {
-    final seed = ref.watch(overviewCacheSeedProvider);
-    return OverviewCache(
-      ref.watch(sharedPreferencesProvider),
-      secure: ref.watch(overviewCacheSecureStoreProvider),
-      initialScope: seed.scope,
-      initialBlob: seed.blob,
-    );
-  },
-);
+final overviewCacheProvider = Provider<OverviewCache>((ref) {
+  final seed = ref.watch(overviewCacheSeedProvider);
+  return OverviewCache(
+    ref.watch(sharedPreferencesProvider),
+    secure: ref.watch(overviewCacheSecureStoreProvider),
+    initialScope: seed.scope,
+    initialBlob: seed.blob,
+  );
+});
 
 /// 本地概览快照。key 必须带账号作用域，避免换账号或换服务器后串数据。
 class OverviewCache {
@@ -48,9 +46,7 @@ class OverviewCache {
     String? initialBlob,
     // ignore: prefer_initializing_formals
   }) : _secure = secure {
-    if (initialScope != null &&
-        initialBlob != null &&
-        initialBlob.isNotEmpty) {
+    if (initialScope != null && initialBlob != null && initialBlob.isNotEmpty) {
       _blobs[initialScope] = initialBlob;
     }
   }

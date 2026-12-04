@@ -35,7 +35,7 @@ enum MetricKind {
 extension MetricKindX on MetricKind {
   String get label => switch (this) {
     MetricKind.intake => '摄入',
-    MetricKind.burned => '运动消耗',
+    MetricKind.burned => '总消耗',
     MetricKind.sleep => '睡眠',
     MetricKind.water => '饮水',
     MetricKind.spend => '支出',
@@ -298,9 +298,9 @@ Future<MetricAnalysis?> _requestInsight(
                 {'day': fmtIsoDay(point.day), 'value': point.value},
             ],
           },
-          // 后端 LLM 单次最多等 14 秒；多留 2 秒网络余量，
+          // 后端 LLM 单次最多等 9 秒；多留 2 秒网络余量，
           // 超时立即回退本地趋势解读，而不是一直转圈。
-          receiveTimeout: const Duration(seconds: 16),
+          receiveTimeout: const Duration(seconds: 11),
         );
     if (json['ok'] != true) return null;
     final summary = (json['summary'] ?? '').toString().trim();

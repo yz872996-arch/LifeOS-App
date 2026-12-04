@@ -13,9 +13,11 @@ import '../../../core/ui/liquid_glass.dart';
 import '../../../core/ui/loading_skeleton.dart';
 import '../../../core/ui/motion.dart';
 import '../../auth/application/session.dart';
+import '../../settings/presentation/body_profile_sheet.dart';
 import '../application/data_freshness.dart';
 import '../application/day_override.dart';
 import '../application/overview_controller.dart';
+import '../data/dashboard_repository.dart';
 import '../domain/overview.dart';
 import 'overview_widgets.dart';
 import 'today_energy_card.dart';
@@ -421,6 +423,11 @@ class _OverviewBody extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final t = context.tokens;
+    final insightRequest = OverviewInsightRequest(
+      day: overview.date,
+      fingerprint: overview.insightFingerprint,
+    );
+    final insight = ref.watch(overviewInsightProvider(insightRequest)).value;
     return LayoutBuilder(
       builder: (context, constraints) {
         final wide = constraints.maxWidth >= AppBreakpoints.wideContent;
@@ -442,7 +449,9 @@ class _OverviewBody extends ConsumerWidget {
             children: [
               TodayEnergyCard(
                 overview: overview,
+                insight: insight,
                 onEdit: () => _openDayEditor(context, ref, overview),
+                onEditProfile: () => showBodyProfileSheet(context, ref),
               ),
               const SizedBox(height: AppSpacing.lg),
               MetricGrid(
@@ -450,6 +459,7 @@ class _OverviewBody extends ConsumerWidget {
                 trends:
                     ref.watch(overviewTrendProvider).value ??
                     const <Overview>[],
+                insight: insight,
                 onEdit: (id) => _openMetricEditor(context, ref, overview, id),
                 showVitals: true,
               ),
@@ -502,6 +512,7 @@ Future<void> _openDayEditor(
   final current = ref.read(dayOverrideProvider)[fmtIsoDay(raw.date)];
   final result = await showModalBottomSheet<DayOverride>(
     context: context,
+    useRootNavigator: true,
     isScrollControlled: true,
     backgroundColor: Colors.transparent,
     barrierColor: Colors.black.withValues(alpha: 0.38),
@@ -623,6 +634,7 @@ Future<void> _openMetricEditor(
       : _specValue(raw, spec);
   final outcome = await showModalBottomSheet<_MetricEditOutcome>(
     context: context,
+    useRootNavigator: true,
     isScrollControlled: true,
     backgroundColor: Colors.transparent,
     barrierColor: Colors.black.withValues(alpha: 0.38),
@@ -881,16 +893,30 @@ class _DashboardBody extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final insightRequest = OverviewInsightRequest(
+      day: overview.date,
+      fingerprint: overview.insightFingerprint,
+    );
+    final insight = ref.watch(overviewInsightProvider(insightRequest)).value;
     return LayoutBuilder(
       builder: (context, constraints) {
         final wide = constraints.maxWidth >= AppBreakpoints.wideContent;
-        return wide ? _desktopBody(context, ref) : _mobileBody(context, ref);
+        return wide
+            ? _desktopBody(context, ref, insight)
+            : _mobileBody(context, ref, insight);
       },
     );
   }
 
-  Widget _mobileBody(BuildContext context, WidgetRef ref) {
+  Widget _mobileBody(
+    BuildContext context,
+    WidgetRef ref,
+    OverviewInsight? insight,
+  ) {
     final t = context.tokens;
+    final extraMetrics = overview.metrics
+        .where((metric) => !metricGridRawKeys.contains(metric.key))
+        .toList(growable: false);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -923,6 +949,7 @@ class _DashboardBody extends ConsumerWidget {
           child: MetricGrid(
             overview: overview,
             trends: trends,
+            insight: insight,
             onEdit: (id) => _openMetricEditor(context, ref, overview, id),
           ),
         ),
@@ -933,9 +960,16 @@ class _DashboardBody extends ConsumerWidget {
           order: 3,
           child: _WorkoutsSection(workouts: overview.workouts),
         ),
-        if (overview.metrics.isNotEmpty) ...[
+        if (extraMetrics.isNotEmpty) ...[
           const SizedBox(height: AppSpacing.lg),
-          ScrollReveal(order: 4, child: _MetricsSection(overview: overview)),
+          ScrollReveal(
+            order: 4,
+            child: _MetricsSection(
+              overview: overview,
+              insight: insight,
+              excludeKeys: metricGridRawKeys,
+            ),
+          ),
         ],
         if (deviceLabel != null && deviceLabel!.isNotEmpty) ...[
           const SizedBox(height: AppSpacing.lg),
@@ -951,8 +985,15 @@ class _DashboardBody extends ConsumerWidget {
     );
   }
 
-  Widget _desktopBody(BuildContext context, WidgetRef ref) {
+  Widget _desktopBody(
+    BuildContext context,
+    WidgetRef ref,
+    OverviewInsight? insight,
+  ) {
     final t = context.tokens;
+    final hasExtraMetrics = overview.metrics.any(
+      (metric) => !metricGridRawKeys.contains(metric.key),
+    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -993,6 +1034,7 @@ class _DashboardBody extends ConsumerWidget {
                     child: MetricGrid(
                       overview: overview,
                       trends: trends,
+                      insight: insight,
                       onEdit: (id) =>
                           _openMetricEditor(context, ref, overview, id),
                     ),
@@ -1019,18 +1061,24 @@ class _DashboardBody extends ConsumerWidget {
                 ],
               ),
             ),
-            const SizedBox(width: AppSpacing.lg),
-            Expanded(
-              flex: 4,
-              child: Column(
-                children: [
-                  ScrollReveal(
-                    order: 1,
-                    child: _MetricsPanel(overview: overview),
-                  ),
-                ],
+            if (hasExtraMetrics) ...[
+              const SizedBox(width: AppSpacing.lg),
+              Expanded(
+                flex: 4,
+                child: Column(
+                  children: [
+                    ScrollReveal(
+                      order: 1,
+                      child: _MetricsPanel(
+                        overview: overview,
+                        insight: insight,
+                        excludeKeys: metricGridRawKeys,
+                      ),
+                    ),
+                  ],
+                ),
               ),
-            ),
+            ],
           ],
         ),
         if (deviceLabel != null && deviceLabel!.isNotEmpty) ...[
@@ -1155,14 +1203,23 @@ class _SoftIconButton extends StatelessWidget {
 }
 
 class _MetricsPanel extends StatelessWidget {
-  const _MetricsPanel({required this.overview});
+  const _MetricsPanel({
+    required this.overview,
+    this.insight,
+    this.excludeKeys = const <String>{},
+  });
 
   final Overview overview;
+  final OverviewInsight? insight;
+  final Set<String> excludeKeys;
 
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    final metrics = overview.metrics;
+    final metrics = [
+      for (final metric in overview.metrics)
+        if (!excludeKeys.contains(metric.key)) metric,
+    ];
     return _Panel(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1171,7 +1228,7 @@ class _MetricsPanel extends StatelessWidget {
             children: [
               Icon(Icons.monitor_heart_rounded, size: 16, color: t.textMuted),
               const SizedBox(width: AppSpacing.xs),
-              Text('身体指标', style: Theme.of(context).textTheme.titleMedium),
+              Text('更多指标', style: Theme.of(context).textTheme.titleMedium),
               const Spacer(),
               Text(
                 metrics.isEmpty ? '暂无' : '${metrics.length} 项',
@@ -1181,46 +1238,11 @@ class _MetricsPanel extends StatelessWidget {
             ],
           ),
           const SizedBox(height: AppSpacing.sm),
-          if (metrics.isEmpty)
-            Text(
-              '还没有同步到身体指标',
-              style: Theme.of(context).textTheme.bodySmall
-                  ?.copyWith(color: t.textMuted),
-            )
-          else
-            for (var i = 0; i < metrics.length; i++) ...[
-              if (i > 0) const Divider(height: 14),
-              SpringPressable(
-                onTap: () =>
-                    openMetricOrHint(context, metrics[i], overview.date),
-                semanticLabel: metrics[i].label,
-                borderRadius: BorderRadius.circular(AppRadius.sm),
-                pressedScale: 0.98,
-                hoverColor: t.accent.withValues(alpha: 0.05),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 4,
-                    vertical: 6,
-                  ),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          metrics[i].label,
-                          style: Theme.of(context).textTheme.bodySmall
-                              ?.copyWith(color: t.textMuted),
-                        ),
-                      ),
-                      Text(
-                        formatMetricValue(metrics[i]),
-                        style: Theme.of(context).textTheme.bodyMedium
-                            ?.copyWith(fontWeight: FontWeight.w600),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ],
+          BodyMetricGrid(
+            overview: overview,
+            insight: insight,
+            excludeKeys: excludeKeys,
+          ),
         ],
       ),
     );
@@ -1468,24 +1490,27 @@ class _WorkoutsSection extends StatelessWidget {
 }
 
 class _MetricsSection extends StatelessWidget {
-  const _MetricsSection({required this.overview});
+  const _MetricsSection({
+    required this.overview,
+    this.insight,
+    this.excludeKeys = const <String>{},
+  });
 
   final Overview overview;
+  final OverviewInsight? insight;
+  final Set<String> excludeKeys;
 
   @override
   Widget build(BuildContext context) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const _SectionHeader(icon: Icons.monitor_heart_rounded, title: '身体指标'),
+        const _SectionHeader(icon: Icons.monitor_heart_rounded, title: '更多指标'),
         const SizedBox(height: AppSpacing.sm),
-        Wrap(
-          spacing: AppSpacing.sm,
-          runSpacing: AppSpacing.sm,
-          children: [
-            for (final metric in overview.metrics)
-              MetricPill(metric: metric, day: overview.date),
-          ],
+        BodyMetricGrid(
+          overview: overview,
+          insight: insight,
+          excludeKeys: excludeKeys,
         ),
       ],
     );
@@ -1662,7 +1687,12 @@ Future<void> _pickDay(
     firstDate: DateTime(today.year - 5),
     lastDate: today,
   );
-  if (picked != null) onPicked(picked);
+  if (picked == null) return;
+  // 选了同一天不该重新拉一遍数据：日期没变，页面什么都不用做。
+  final pickedDay = DateTime(picked.year, picked.month, picked.day);
+  final currentDay = DateTime(current.year, current.month, current.day);
+  if (pickedDay.isAtSameMomentAs(currentDay)) return;
+  onPicked(pickedDay);
 }
 
 class _DayEditSheet extends StatefulWidget {

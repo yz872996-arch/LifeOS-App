@@ -51,6 +51,28 @@ class Overview {
   final Vitals vitals;
   final Advice? advice;
 
+  /// 传给整页 AI 建议请求的本地指纹。任何健康数值变化都会换一个新请求，
+  /// 数值不变时 provider 直接复用，避免日期选择器或重建触发重复生成。
+  String get insightFingerprint {
+    final metricParts = [
+      for (final metric in [...metrics]..sort((a, b) => a.key.compareTo(b.key)))
+        '${metric.key}=${metric.value ?? ''}',
+    ];
+    return [
+      _dayKey(date),
+      'e:${energy.intake}/${energy.burned}/'
+          '${energy.activityBurnKcal}/${energy.exerciseBurnKcal}/'
+          '${energy.stepsBurnKcal}/${energy.exerciseMinutes}/${energy.steps}',
+      's:${sleep.hours ?? ''}',
+      'w:$waterMl',
+      'hr:${vitals.hr?.value ?? ''}@${vitals.hr?.at ?? ''}',
+      'r:${vitals.resting?.value ?? ''}@${vitals.resting?.at ?? ''}',
+      'hrv:${vitals.hrv?.value ?? ''}@${vitals.hrv?.at ?? ''}',
+      'st:${vitals.stress?.score ?? ''}',
+      metricParts.join(','),
+    ].join('|');
+  }
+
   bool get isEmpty =>
       meals.isEmpty &&
       workouts.isEmpty &&
@@ -122,6 +144,15 @@ class Overview {
         profileReady: energyJson['profile_ready'] == true,
         burnTargetKcal: _asDouble(energyJson['burn_target_kcal']),
         waterTargetMl: _asDouble(energyJson['water_target_ml']),
+        workoutBurned: _asDouble0(energyJson['workout_burned']),
+        exerciseMinutes: _asDouble0(energyJson['exercise_minutes']),
+        steps: _asDouble0(energyJson['steps']),
+        exerciseBurnKcal: _asDouble0(energyJson['exercise_burn_kcal']),
+        stepsBurnKcal: _asDouble0(energyJson['steps_burn_kcal']),
+        activityBurnKcal: _asDouble0(energyJson['activity_burn_kcal']),
+        activityBurnTargetKcal: _asDouble(
+          energyJson['activity_burn_target_kcal'],
+        ),
       ),
       sleep: SleepSummary(
         hours: _asDouble(sleepJson['hours']),
@@ -190,6 +221,13 @@ class Energy {
     required this.profileReady,
     this.burnTargetKcal,
     this.waterTargetMl,
+    this.workoutBurned = 0,
+    this.exerciseMinutes = 0,
+    this.steps = 0,
+    this.exerciseBurnKcal = 0,
+    this.stepsBurnKcal = 0,
+    this.activityBurnKcal = 0,
+    this.activityBurnTargetKcal,
   });
 
   final double? bmr;
@@ -202,7 +240,43 @@ class Energy {
   final bool profileReady;
   final double? burnTargetKcal;
   final double? waterTargetMl;
+  final double workoutBurned;
+  final double exerciseMinutes;
+  final double steps;
+  final double exerciseBurnKcal;
+  final double stepsBurnKcal;
+  final double activityBurnKcal;
+  final double? activityBurnTargetKcal;
 }
+
+/// 服务端一次生成的全页短建议；缺失的键由前端显示本地兜底。
+class OverviewInsight {
+  const OverviewInsight({required this.headline, required this.items});
+
+  final String headline;
+  final Map<String, String> items;
+
+  static OverviewInsight? fromJson(Map<String, dynamic> json) {
+    if (json['ok'] != true) return null;
+    final rawItems = json['items'];
+    if (rawItems is! Map) return null;
+    final items = <String, String>{};
+    for (final entry in rawItems.entries) {
+      final value = entry.value?.toString().trim() ?? '';
+      if (value.isNotEmpty) items[entry.key.toString()] = value;
+    }
+    if (items.isEmpty) return null;
+    return OverviewInsight(
+      headline: (json['headline'] ?? '').toString().trim(),
+      items: Map.unmodifiable(items),
+    );
+  }
+}
+
+String _dayKey(DateTime day) =>
+    '${day.year.toString().padLeft(4, '0')}-'
+    '${day.month.toString().padLeft(2, '0')}-'
+    '${day.day.toString().padLeft(2, '0')}';
 
 class SleepSummary {
   const SleepSummary({required this.hours, required this.wakeTime});

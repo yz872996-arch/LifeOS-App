@@ -7,22 +7,34 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/ui/format.dart';
 import '../../../core/ui/liquid_glass.dart';
 import '../domain/overview.dart';
+import 'overview_advice.dart';
 
 /// 概览页顶部的「今日能量」主卡。
 ///
-/// 左侧优先回答「今天吃了多少」，右侧圆环只负责运动目标；底部三列用同一条
-/// 基线对齐运动、摄入和饮水，建议降级成卡内的一条安静注脚。
+/// 左侧回答「今天吃了多少」，右侧圆环统计包含基础代谢的总消耗；
+/// 下方拆开基础代谢、锻炼和步数，AI 建议只占一条安静注脚。
 class TodayEnergyCard extends StatelessWidget {
-  const TodayEnergyCard({super.key, required this.overview, this.onEdit});
+  const TodayEnergyCard({
+    super.key,
+    required this.overview,
+    this.insight,
+    this.onEdit,
+    this.onEditProfile,
+  });
 
   final Overview overview;
+  final OverviewInsight? insight;
   final VoidCallback? onEdit;
+  final VoidCallback? onEditProfile;
 
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
     final energy = overview.energy;
     final burned = energy.burned;
+    final activityBurned = energy.activityBurnKcal > 0
+        ? energy.activityBurnKcal
+        : energy.workoutBurned;
     final burnTarget = (energy.burnTargetKcal ?? 500).toDouble();
     final burnPct = burnTarget <= 0
         ? 0.0
@@ -37,12 +49,20 @@ class TodayEnergyCard extends StatelessWidget {
     final waterPct = (waterTarget == null || waterTarget <= 0)
         ? null
         : (water / waterTarget).clamp(0.0, 1.0);
-    final overBudget = intake > 0 && burned > 0 && intake > burned;
-    final advice = overview.advice;
-    final tone = _toneColor(t, advice?.tone ?? 'info');
+    final overBudget =
+        intake > 0 && activityBurned > 0 && intake > activityBurned;
+    final adviceText = mergedAdvice(insight, overview, 'energy');
+    final tone = overBudget ? t.danger : t.accent;
     final title = overview.isToday ? '今日能量' : '当日能量';
-    final weekday = const ['一', '二', '三', '四', '五', '六', '日'][
-        overview.date.weekday - 1];
+    final weekday = const [
+      '一',
+      '二',
+      '三',
+      '四',
+      '五',
+      '六',
+      '日',
+    ][overview.date.weekday - 1];
     final dateLine = [
       if (overview.isToday) '今天',
       '${overview.date.month}月${overview.date.day}日',
@@ -88,10 +108,8 @@ class TodayEnergyCard extends StatelessWidget {
                       dateLine,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        color: t.textMuted,
-                        fontSize: 11,
-                      ),
+                      style: Theme.of(context).textTheme.bodySmall
+                          ?.copyWith(color: t.textMuted, fontSize: 11),
                     ),
                   ],
                 ),
@@ -118,17 +136,34 @@ class TodayEnergyCard extends StatelessWidget {
                   intake: intake,
                   target: intakeTarget,
                   percent: intakePct,
-                  burned: burned,
+                  burned: activityBurned,
                   overBudget: overBudget,
                   tone: tone,
                 ),
               ),
               const SizedBox(width: AppSpacing.sm),
-              _BurnRing(
-                percent: burnPct,
-                burned: burned,
-                target: burnTarget,
-                color: advice?.tone == 'danger' ? t.danger : t.amber,
+              Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  _BurnRing(
+                    percent: burnPct,
+                    burned: burned,
+                    target: burnTarget,
+                    color: overBudget ? t.danger : t.amber,
+                  ),
+                  if (overBudget) ...[
+                    const SizedBox(height: 6),
+                    Text(
+                      '今天吃得偏多',
+                      style: TextStyle(
+                        color: t.danger,
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 0,
+                      ),
+                    ),
+                  ],
+                ],
               ),
             ],
           ),
@@ -140,14 +175,47 @@ class TodayEnergyCard extends StatelessWidget {
             children: [
               Expanded(
                 child: _MiniStat(
-                  label: '运动消耗',
-                  value: fmtNumber(burned),
-                  unit: 'kcal',
-                  percent: burnPct,
-                  color: advice?.tone == 'danger' ? t.danger : t.amber,
+                  label: '基础代谢',
+                  value: energy.bmr == null ? '待补全' : fmtNumber(energy.bmr!),
+                  unit: energy.bmr == null ? '' : 'kcal',
+                  detail: energy.bmr == null ? '点此填写身体资料' : '全天静息消耗',
+                  percent: energy.bmr == null ? 0 : 1,
+                  color: t.info,
+                  onTap: onEditProfile,
                 ),
               ),
               const SizedBox(width: AppSpacing.sm),
+              Expanded(
+                child: _MiniStat(
+                  label: '锻炼',
+                  value: fmtNumber(energy.exerciseBurnKcal),
+                  unit: 'kcal',
+                  detail: energy.exerciseMinutes > 0
+                      ? '${fmtNumber(energy.exerciseMinutes)} 分钟'
+                      : '暂无锻炼',
+                  percent: burned <= 0 ? 0 : energy.exerciseBurnKcal / burned,
+                  color: t.amber,
+                ),
+              ),
+              const SizedBox(width: AppSpacing.sm),
+              Expanded(
+                child: _MiniStat(
+                  label: '步数',
+                  value: fmtNumber(energy.stepsBurnKcal),
+                  unit: 'kcal',
+                  detail: energy.steps > 0
+                      ? '${fmtNumber(energy.steps)} 步'
+                      : '暂无步数',
+                  percent: burned <= 0 ? 0 : energy.stepsBurnKcal / burned,
+                  color: t.accent,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
               Expanded(
                 child: _MiniStat(
                   label: '摄入',
@@ -171,12 +239,21 @@ class TodayEnergyCard extends StatelessWidget {
                   color: t.info,
                 ),
               ),
+              const SizedBox(width: AppSpacing.sm),
+              Expanded(
+                child: _MiniStat(
+                  label: '总消耗',
+                  value: fmtNumber(burned),
+                  unit: '/ ${fmtNumber(burnTarget)}',
+                  detail: '含基础代谢',
+                  percent: burnPct,
+                  color: overBudget ? t.danger : t.amber,
+                ),
+              ),
             ],
           ),
-          if (advice != null) ...[
-            const SizedBox(height: AppSpacing.sm),
-            _AdviceRow(text: advice.text, tone: tone),
-          ],
+          const SizedBox(height: AppSpacing.sm),
+          _AdviceRow(text: adviceText, tone: tone),
         ],
       ),
     );
@@ -237,10 +314,8 @@ class _IntakeBlock extends StatelessWidget {
             const SizedBox(width: 4),
             Text(
               'kcal',
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                color: t.textMuted,
-                fontSize: 10.5,
-              ),
+              style: Theme.of(context).textTheme.bodySmall
+                  ?.copyWith(color: t.textMuted, fontSize: 10.5),
             ),
           ],
         ),
@@ -251,10 +326,8 @@ class _IntakeBlock extends StatelessWidget {
               : '目标 ${fmtNumber(target!)} · ${((percent ?? 0) * 100).round()}%',
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: Theme.of(context).textTheme.bodySmall?.copyWith(
-            color: t.textMuted,
-            fontSize: 10.5,
-          ),
+          style: Theme.of(context).textTheme.bodySmall
+              ?.copyWith(color: t.textMuted, fontSize: 10.5),
         ),
         if (intake > 0 && burned > 0) ...[
           const SizedBox(height: 7),
@@ -323,10 +396,7 @@ class _BurnRing extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 3),
-              Text(
-                '运动目标',
-                style: TextStyle(color: t.textMuted, fontSize: 9.5),
-              ),
+              Text('消耗目标', style: TextStyle(color: t.textMuted, fontSize: 9.5)),
               const SizedBox(height: 1),
               Text(
                 '${fmtNumber(burned)}/${fmtNumber(target)}',
@@ -351,6 +421,8 @@ class _MiniStat extends StatelessWidget {
     required this.unit,
     required this.percent,
     required this.color,
+    this.detail,
+    this.onTap,
   });
 
   final String label;
@@ -358,11 +430,13 @@ class _MiniStat extends StatelessWidget {
   final String unit;
   final double percent;
   final Color color;
+  final String? detail;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    return Column(
+    final content = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -416,7 +490,26 @@ class _MiniStat extends StatelessWidget {
             valueColor: AlwaysStoppedAnimation<Color>(color),
           ),
         ),
+        if (detail != null) ...[
+          const SizedBox(height: 3),
+          Text(
+            detail!,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              color: onTap == null ? t.textMuted : color,
+              fontSize: 9,
+              fontWeight: onTap == null ? FontWeight.w500 : FontWeight.w600,
+            ),
+          ),
+        ],
       ],
+    );
+    if (onTap == null) return content;
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
+      child: content,
     );
   }
 }
@@ -457,13 +550,6 @@ class _AdviceRow extends StatelessWidget {
     );
   }
 }
-
-Color _toneColor(AppTokens t, String tone) => switch (tone) {
-  'danger' => t.danger,
-  'warn' => t.amber,
-  'good' => t.info,
-  _ => t.accent,
-};
 
 class _RingPainter extends CustomPainter {
   const _RingPainter({

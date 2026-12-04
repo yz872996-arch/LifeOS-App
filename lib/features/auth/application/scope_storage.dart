@@ -18,10 +18,7 @@ Future<void> clearAccountLocalData(String scope) async {
     final legacyPrefix = PhoneHealthRepository.legacySyncPrefixFor(scope);
     final keys = prefs
         .getKeys()
-        .where(
-          (key) =>
-              key.startsWith(prefix) || key.startsWith(legacyPrefix),
-        )
+        .where((key) => key.startsWith(prefix) || key.startsWith(legacyPrefix))
         .toList(growable: false);
     for (final key in keys) {
       await prefs.remove(key);

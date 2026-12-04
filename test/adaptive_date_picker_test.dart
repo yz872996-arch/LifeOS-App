@@ -40,19 +40,23 @@ void main() {
     );
   }
 
-  testWidgets('Android 使用 Material 完整日历网格', (tester) async {
+  testWidgets('Android 也使用自绘月历面板并可选择日期', (tester) async {
     DateTime? picked;
     await tester.pumpWidget(host(onPicked: (value) => picked = value));
 
     await tester.tap(find.text('打开'));
     await tester.pumpAndSettle();
 
-    expect(find.byType(DatePickerDialog), findsOneWidget);
+    expect(find.byKey(IosCalendarSheet.sheetKey), findsOneWidget);
+    expect(find.text('2026年11月'), findsOneWidget);
+    expect(find.byType(DatePickerDialog), findsNothing);
 
-    await tester.tap(find.text('确定'));
+    await tester.tap(find.text('15'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('完成'));
     await tester.pumpAndSettle();
 
-    expect(picked, initialDate);
+    expect(picked, DateTime(2026, 11, 15));
   });
 
   testWidgets('iOS 使用苹果风格日历网格并可选择日期', (tester) async {

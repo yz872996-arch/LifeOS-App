@@ -4,17 +4,35 @@ import '../auth/token_store.dart';
 import 'api_failure.dart';
 
 class ApiClient {
-  ApiClient({required String baseUrl, this.tokenStore})
-    : _dio = Dio(
-        BaseOptions(
-          baseUrl: normalizeBaseUrl(baseUrl),
-          connectTimeout: const Duration(seconds: 8),
-          sendTimeout: const Duration(seconds: 10),
-          receiveTimeout: const Duration(seconds: 20),
-          headers: const {'Accept': 'application/json'},
-        ),
-      ) {
-    _dio.interceptors.add(
+  ApiClient({
+    required String baseUrl,
+    this.tokenStore,
+    this.idlePoolReset = const Duration(minutes: 2),
+  }) : _baseUrl = normalizeBaseUrl(baseUrl) {
+    _dio = _buildDio();
+  }
+
+  final String _baseUrl;
+  final TokenStore? tokenStore;
+  final Duration idlePoolReset;
+
+  late Dio _dio;
+  DateTime _lastUsedAt = DateTime.now();
+
+  /// 空闲超过这个时长就先丢掉连接池。公共隧道/反向代理通常在 1 分钟左右
+  /// 回收空闲 keep-alive 连接，而客户端并不知道，下一次请求会复用一条
+  /// 已经死掉的 socket，表现就是“放着不动一会儿，再点就转圈到超时”。
+  Dio _buildDio() {
+    final dio = Dio(
+      BaseOptions(
+        baseUrl: _baseUrl,
+        connectTimeout: const Duration(seconds: 8),
+        sendTimeout: const Duration(seconds: 10),
+        receiveTimeout: const Duration(seconds: 20),
+        headers: const {'Accept': 'application/json'},
+      ),
+    );
+    dio.interceptors.add(
       InterceptorsWrapper(
         onRequest: (options, handler) {
           final needsAuth = options.extra['auth'] != false;
@@ -26,10 +44,25 @@ class ApiClient {
         },
       ),
     );
+    return dio;
   }
 
-  final Dio _dio;
-  final TokenStore? tokenStore;
+  /// 换一套全新的连接池：旧的强制关闭，避免把死连接带到重试里。
+  Dio _resetPool() {
+    final previous = _dio;
+    _dio = _buildDio();
+    try {
+      previous.close(force: true);
+    } catch (_) {
+      // 关闭失败不影响新连接池
+    }
+    return _dio;
+  }
+
+  void _ensureLivePool() {
+    final idle = DateTime.now().difference(_lastUsedAt);
+    if (idle > idlePoolReset) _resetPool();
+  }
 
   Future<Map<String, dynamic>> getJson(
     String path, {
@@ -39,6 +72,7 @@ class ApiClient {
     Duration? receiveTimeout,
     bool retryOnUnreachable = true,
   }) async {
+    _ensureLivePool();
     for (var attempt = 0; attempt < 2; attempt++) {
       try {
         final response = await _dio.get<dynamic>(
@@ -50,6 +84,7 @@ class ApiClient {
             receiveTimeout: receiveTimeout,
           ),
         );
+        _lastUsedAt = DateTime.now();
         return _asMap(response.data);
       } on DioException catch (error) {
         final failure = ApiFailure.fromDio(error);
@@ -61,6 +96,8 @@ class ApiClient {
             (failure.kind == ApiFailureKind.network ||
                 failure.kind == ApiFailureKind.timeout);
         if (!canRetry) throw failure;
+        // 超时多半是复用了死连接，重试前直接换一套连接池。
+        _resetPool();
         await Future<void>.delayed(const Duration(milliseconds: 400));
       }
     }
@@ -74,6 +111,7 @@ class ApiClient {
     Duration? sendTimeout,
     Duration? receiveTimeout,
   }) async {
+    _ensureLivePool();
     try {
       final response = await _dio.post<dynamic>(
         path,
@@ -84,6 +122,7 @@ class ApiClient {
           receiveTimeout: receiveTimeout,
         ),
       );
+      _lastUsedAt = DateTime.now();
       return _asMap(response.data);
     } on DioException catch (error) {
       throw ApiFailure.fromDio(error);
@@ -95,12 +134,14 @@ class ApiClient {
     Object? data,
     bool authenticated = true,
   }) async {
+    _ensureLivePool();
     try {
       final response = await _dio.put<dynamic>(
         path,
         data: data,
         options: Options(extra: {'auth': authenticated}),
       );
+      _lastUsedAt = DateTime.now();
       return _asMap(response.data);
     } on DioException catch (error) {
       throw ApiFailure.fromDio(error);
@@ -114,6 +155,7 @@ class ApiClient {
     Duration? sendTimeout,
     Duration? receiveTimeout,
   }) async {
+    _ensureLivePool();
     try {
       final response = await _dio.patch<dynamic>(
         path,
@@ -124,6 +166,7 @@ class ApiClient {
           receiveTimeout: receiveTimeout,
         ),
       );
+      _lastUsedAt = DateTime.now();
       return _asMap(response.data);
     } on DioException catch (error) {
       throw ApiFailure.fromDio(error);

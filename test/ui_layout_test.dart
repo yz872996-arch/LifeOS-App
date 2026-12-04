@@ -6,6 +6,7 @@ import 'package:lifeos_app/app/app_frame.dart';
 import 'package:lifeos_app/core/platform/windows_renderer_settings.dart';
 import 'package:lifeos_app/core/theme/app_theme.dart';
 import 'package:lifeos_app/core/ui/detail_scaffold.dart';
+import 'package:lifeos_app/core/ui/adaptive_date_picker.dart';
 import 'package:lifeos_app/core/ui/format.dart';
 import 'package:lifeos_app/features/auth/application/session.dart';
 import 'package:lifeos_app/features/auth/domain/user_profile.dart';
@@ -14,6 +15,7 @@ import 'package:lifeos_app/features/dashboard/data/dashboard_repository.dart';
 import 'package:lifeos_app/features/dashboard/domain/overview.dart';
 import 'package:lifeos_app/features/dashboard/presentation/home_screen.dart';
 import 'package:lifeos_app/features/dashboard/presentation/metric_detail_screen.dart';
+import 'package:lifeos_app/features/dashboard/presentation/overview_widgets.dart';
 import 'package:lifeos_app/features/discover/presentation/discover_screen.dart';
 import 'package:lifeos_app/features/ledger/presentation/ledger_screen.dart';
 import 'package:lifeos_app/features/settings/presentation/settings_screen.dart';
@@ -213,11 +215,14 @@ void main() {
       expect(find.text(fmtDayHeader(_today)), findsNothing);
       // 今日能量卡：消耗圆环 + 消耗 / 摄入 / 饮水三行进度。
       expect(find.text('今日能量'), findsOneWidget);
-      expect(find.text('运动消耗'), findsOneWidget);
+      expect(find.text('总消耗'), findsOneWidget);
       expect(find.text('摄入'), findsOneWidget);
       expect(find.text('饮水'), findsOneWidget);
       // 概览只保留 5 项核心指标。
-      expect(find.text('步数'), findsOneWidget);
+      expect(
+        find.descendant(of: find.byType(MetricGrid), matching: find.text('步数')),
+        findsOneWidget,
+      );
       expect(find.text('心率'), findsOneWidget);
       expect(find.text('压力'), findsOneWidget);
       expect(find.text('睡眠'), findsOneWidget);
@@ -343,12 +348,12 @@ void main() {
 
     expect(find.textContaining('目标 500 kcal'), findsNothing);
     expect(find.textContaining('/ 2,050 kcal'), findsNothing);
-    expect(find.text('运动消耗'), findsOneWidget);
+    expect(find.text('总消耗'), findsOneWidget);
 
     await tester.tap(find.byKey(dayPickerTriggerKey).first);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
-    expect(find.byType(DatePickerDialog), findsOneWidget);
+    expect(find.byKey(IosCalendarSheet.sheetKey), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -364,7 +369,9 @@ void main() {
       const Size(390, 844),
     );
 
-    await tester.longPress(find.text('步数'));
+    await tester.longPress(
+      find.descendant(of: find.byType(MetricGrid), matching: find.text('步数')),
+    );
     await tester.pumpAndSettle();
 
     // 长按只改这一张卡；整天编辑从弹层底部进入。

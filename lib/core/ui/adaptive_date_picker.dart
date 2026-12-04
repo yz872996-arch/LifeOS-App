@@ -29,40 +29,18 @@ Future<DateTime?> showAdaptiveDatePicker({
     );
   }
 
-  return showDatePicker(
+  // Material 的 DatePickerDialog 在本项目的 Flutter 版本上整块收不到点击，
+  // Android/Windows 也统一用同一套自绘月历面板，行为可测试、可预期。
+  return showModalBottomSheet<DateTime>(
     context: context,
-    initialDate: initial,
-    firstDate: first,
-    lastDate: last,
-    initialEntryMode: DatePickerEntryMode.calendarOnly,
-    helpText: '选择日期',
-    cancelText: '取消',
-    confirmText: '确定',
-    builder: (context, child) {
-      final t = context.tokens;
-      final base = Theme.of(context);
-      return Theme(
-        data: base.copyWith(
-          datePickerTheme: DatePickerThemeData(
-            backgroundColor: t.surface.withValues(alpha: 0.97),
-            surfaceTintColor: Colors.transparent,
-            headerBackgroundColor: t.accent.withValues(alpha: 0.14),
-            headerForegroundColor: t.text,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(AppRadius.xl),
-            ),
-          ),
-          dialogTheme: DialogThemeData(
-            backgroundColor: Colors.transparent,
-            surfaceTintColor: Colors.transparent,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(AppRadius.xl),
-            ),
-          ),
-        ),
-        child: child ?? const SizedBox.shrink(),
-      );
-    },
+    useRootNavigator: true,
+    isScrollControlled: true,
+    backgroundColor: Colors.transparent,
+    builder: (_) => IosCalendarSheet(
+      initialDate: initial,
+      firstDate: first,
+      lastDate: last,
+    ),
   );
 }
 

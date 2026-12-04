@@ -97,9 +97,7 @@ void main() {
   });
 
   test('批量返回天数不完整时退回逐日拉取', () async {
-    final api = _RangeApi(
-      (_) async => _rangePayload(DateTime(2026, 12, 3), 3),
-    );
+    final api = _RangeApi((_) async => _rangePayload(DateTime(2026, 12, 3), 3));
     final container = ProviderContainer(
       overrides: [apiClientProvider.overrideWithValue(api)],
     );

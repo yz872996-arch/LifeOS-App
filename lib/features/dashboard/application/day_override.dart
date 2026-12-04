@@ -188,6 +188,13 @@ Overview applyDayOverride(Overview overview, DayOverride? override) {
       profileReady: energy.profileReady,
       burnTargetKcal: energy.burnTargetKcal,
       waterTargetMl: energy.waterTargetMl,
+      workoutBurned: energy.workoutBurned,
+      exerciseMinutes: energy.exerciseMinutes,
+      steps: energy.steps,
+      exerciseBurnKcal: energy.exerciseBurnKcal,
+      stepsBurnKcal: energy.stepsBurnKcal,
+      activityBurnKcal: energy.activityBurnKcal,
+      activityBurnTargetKcal: energy.activityBurnTargetKcal,
     ),
     sleep: SleepSummary(
       hours: override.sleepHours ?? overview.sleep.hours,
@@ -224,10 +231,7 @@ double? _metricValue(Overview overview, String key) {
   return null;
 }
 
-List<Metric> _patchMetrics(
-  List<Metric> source,
-  Map<String, double> values,
-) {
+List<Metric> _patchMetrics(List<Metric> source, Map<String, double> values) {
   if (values.isEmpty) return source;
   final out = <Metric>[];
   final seen = <String>{};

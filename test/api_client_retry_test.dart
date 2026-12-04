@@ -48,6 +48,31 @@ void main() {
     expect(hits, 1);
   });
 
+  test('空闲超过阈值后会换一条新连接', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    final remotePorts = <int>[];
+    server.listen((request) async {
+      remotePorts.add(request.connectionInfo!.remotePort);
+      request.response.headers.contentType = ContentType.json;
+      request.response.write('{"ok":true}');
+      await request.response.close();
+    });
+    addTearDown(() => server.close(force: true));
+
+    final client = ApiClient(
+      baseUrl: 'http://127.0.0.1:${server.port}',
+      idlePoolReset: const Duration(milliseconds: 80),
+    );
+    addTearDown(client.close);
+
+    await client.getJson('/probe');
+    await Future<void>.delayed(const Duration(milliseconds: 120));
+    await client.getJson('/probe');
+
+    expect(remotePorts, hasLength(2));
+    expect(remotePorts[1], isNot(remotePorts[0]));
+  });
+
   test('500 不会被当成网络抖动重试', () async {
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     var hits = 0;

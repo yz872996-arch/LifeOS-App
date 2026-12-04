@@ -20,27 +20,27 @@ final sessionProvider = AsyncNotifierProvider<SessionController, SessionState>(
 
 /// 换服务器地址前先确认新地址真的能应答。
 /// 一次网络抖动就清令牌换地址，会把还能用的账号直接踢下线。
-final serverReachabilityProbeProvider = Provider<Future<bool> Function(String)>((
-  ref,
-) {
-  return (baseUrl) async {
-    final client = ApiClient(baseUrl: baseUrl);
-    try {
-      await client.getJson(
-        '/api/health',
-        authenticated: false,
-        connectTimeout: const Duration(seconds: 4),
-        receiveTimeout: const Duration(seconds: 4),
-        retryOnUnreachable: false,
-      );
-      return true;
-    } catch (_) {
-      return false;
-    } finally {
-      client.close();
-    }
-  };
-});
+final serverReachabilityProbeProvider = Provider<Future<bool> Function(String)>(
+  (ref) {
+    return (baseUrl) async {
+      final client = ApiClient(baseUrl: baseUrl);
+      try {
+        await client.getJson(
+          '/api/health',
+          authenticated: false,
+          connectTimeout: const Duration(seconds: 4),
+          receiveTimeout: const Duration(seconds: 4),
+          retryOnUnreachable: false,
+        );
+        return true;
+      } catch (_) {
+        return false;
+      } finally {
+        client.close();
+      }
+    };
+  },
+);
 
 class SessionState {
   const SessionState.signedOut({this.notice})

@@ -71,11 +71,7 @@ void main() {
       'vitals': {
         'hr': {'value': 68, 'at': '2026-12-03 17:53'},
         'resting': {'value': 54, 'at': '2026-12-03 20:11'},
-        'hrv': {
-          'value': 80.28,
-          'at': '2026-12-03 20:11',
-          'median': 55.56,
-        },
+        'hrv': {'value': 80.28, 'at': '2026-12-03 20:11', 'median': 55.56},
       },
     });
     final override = DayOverride.fromOverview(

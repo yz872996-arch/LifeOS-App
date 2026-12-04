@@ -5,8 +5,10 @@ import 'package:lifeos_app/core/theme/app_theme.dart';
 import 'package:lifeos_app/core/ui/motion.dart';
 import 'package:lifeos_app/features/dashboard/data/dashboard_repository.dart';
 import 'package:lifeos_app/features/dashboard/domain/overview.dart';
+import 'package:lifeos_app/features/dashboard/presentation/generic_metric_detail_screen.dart';
 import 'package:lifeos_app/features/dashboard/presentation/overview_widgets.dart';
 import 'package:lifeos_app/features/dashboard/presentation/today_energy_card.dart';
+import 'package:lifeos_app/features/settings/application/ai_consent.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -22,7 +24,14 @@ Overview _overview({
   'energy': {
     'target_kcal': 2050,
     'intake': 1460,
-    'burned': 320,
+    'burned': 2800,
+    'bmr': 1500,
+    'exercise_burn_kcal': 300,
+    'steps_burn_kcal': 1000,
+    'activity_burn_kcal': 1300,
+    'exercise_minutes': 35,
+    'steps': 6842,
+    'profile_ready': true,
     'burn_target_kcal': burnTarget,
     'water_target_ml': waterTarget,
   },
@@ -56,6 +65,11 @@ Widget _host(Widget child) => ProviderScope(
   child: _material(child),
 );
 
+class _AiConsentOff extends AiConsentController {
+  @override
+  bool build() => false;
+}
+
 void main() {
   setUpAll(() => initializeDateFormatting('zh_CN'));
   setUp(() => SharedPreferences.setMockInitialValues({}));
@@ -73,21 +87,22 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('今日能量卡圆环显示按时间生成的建议', (tester) async {
+  testWidgets('今日能量卡显示消耗拆解与摄入对比', (tester) async {
     await tester.pumpWidget(
       _host(
         TodayEnergyCard(
-          overview: _overview(
-            adviceText: '今天吃得太多了，晚上散散步',
-            adviceTone: 'danger',
-          ),
+          overview: _overview(adviceText: '旧版长建议不应再显示', adviceTone: 'danger'),
         ),
       ),
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('今天吃得太多了，晚上散散步'), findsOneWidget);
-    expect(find.text('1,460 > 320'), findsOneWidget);
+    expect(find.text('摄入高于今天的活动消耗，晚餐清淡些。'), findsOneWidget);
+    expect(find.text('1,460 > 1,300'), findsOneWidget);
+    expect(find.text('基础代谢'), findsOneWidget);
+    expect(find.text('锻炼'), findsOneWidget);
+    expect(find.text('总消耗'), findsOneWidget);
+    expect(find.text('旧版长建议不应再显示'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
@@ -115,7 +130,7 @@ void main() {
     expect(find.text('62'), findsNothing);
   });
 
-  testWidgets('未知指标点击给出数值提示', (tester) async {
+  testWidgets('未知指标点击进入可读的指标详情页', (tester) async {
     final metric = Metric(
       key: 'blood_oxygen',
       label: '血氧',
@@ -123,14 +138,21 @@ void main() {
       unit: '%',
     );
     await tester.pumpWidget(
-      _host(MetricPill(metric: metric, day: DateTime(2026, 12, 2))),
+      ProviderScope(
+        overrides: [aiConsentProvider.overrideWith(_AiConsentOff.new)],
+        child: _material(
+          MetricPill(metric: metric, day: DateTime(2026, 12, 2)),
+        ),
+      ),
     );
     await tester.pump();
 
     await tester.tap(find.byType(MetricPill));
-    await tester.pump();
+    await tester.pumpAndSettle();
 
-    expect(find.text('血氧 98%'), findsOneWidget);
+    expect(find.byType(GenericMetricDetailScreen), findsOneWidget);
+    expect(find.text('血氧'), findsWidgets);
+    expect(find.text('98%'), findsOneWidget);
   });
 
   testWidgets('指标卡趋势线铺满卡片宽度', (tester) async {
@@ -175,7 +197,8 @@ void main() {
     final today = DateTime.now();
     final sampleDay = today.subtract(const Duration(days: 1));
     String two(int value) => value.toString().padLeft(2, '0');
-    final day = '${sampleDay.year}-${two(sampleDay.month)}-${two(sampleDay.day)}';
+    final day =
+        '${sampleDay.year}-${two(sampleDay.month)}-${two(sampleDay.day)}';
 
     final overview = Overview.fromJson({
       'date': '${today.year}-${two(today.month)}-${two(today.day)}',
@@ -199,10 +222,12 @@ void main() {
     });
 
     await tester.pumpWidget(
-      _host(SizedBox(width: 900, child: MetricGrid(
-        overview: overview,
-        showVitals: true,
-      ))),
+      _host(
+        SizedBox(
+          width: 900,
+          child: MetricGrid(overview: overview, showVitals: true),
+        ),
+      ),
     );
     await tester.pump();
 
@@ -284,7 +309,7 @@ void main() {
 
     for (final label in const [
       '步数',
-      '运动消耗',
+      '总消耗',
       '饮食摄入',
       '饮水',
       '睡眠',
@@ -296,6 +321,36 @@ void main() {
     }
     expect(find.text('6,842'), findsOneWidget);
     expect(find.text('1.4'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('更多指标只补充核心卡之外的指标，不重复渲染', (tester) async {
+    final overview = Overview.fromJson({
+      'date': '2026-12-02',
+      'energy': {'target_kcal': 2050, 'intake': 1460, 'burned': 2800},
+      'metrics': [
+        {'key': 'steps', 'label': '步数', 'value': 6842, 'unit': '步'},
+        {'key': 'active_kcal', 'label': '活动能量', 'value': 420, 'unit': 'kcal'},
+        {'key': 'flights', 'label': '爬楼层数', 'value': 8, 'unit': '层'},
+      ],
+    });
+    await tester.pumpWidget(
+      _host(
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            MetricGrid(overview: overview),
+            const SizedBox(height: 12),
+            BodyMetricGrid(overview: overview, excludeKeys: metricGridRawKeys),
+          ],
+        ),
+      ),
+    );
+    await tester.pump();
+
+    expect(find.text('步数'), findsOneWidget);
+    expect(find.text('活动能量'), findsOneWidget);
+    expect(find.text('爬楼层数'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

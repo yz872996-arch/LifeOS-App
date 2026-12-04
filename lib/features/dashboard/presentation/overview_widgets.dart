@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart' show listEquals;
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -13,7 +14,9 @@ import '../../../core/ui/motion.dart';
 import '../application/day_status.dart';
 import '../data/dashboard_repository.dart';
 import '../domain/overview.dart';
+import 'generic_metric_detail_screen.dart';
 import 'metric_detail_screen.dart';
+import 'overview_advice.dart';
 
 /// 今日状态 + 记账卡片，宽屏并排、窄屏堆叠。
 class StatusBudgetRow extends StatelessWidget {
@@ -193,6 +196,7 @@ class _StatusChoice {
 Future<void> _pickStatus(BuildContext context, WidgetRef ref) async {
   final choice = await showModalBottomSheet<_StatusChoice>(
     context: context,
+    useRootNavigator: true,
     backgroundColor: Colors.transparent,
     isScrollControlled: true,
     builder: (_) => _StatusSheet(current: ref.read(dayStatusProvider)),
@@ -569,16 +573,7 @@ void openMetricOrHint(BuildContext context, Metric metric, DateTime day) {
     openMetricDetail(context, kind, day: day, initialValue: metric.value);
     return;
   }
-  final value = formatMetricValue(metric);
-  final messenger = ScaffoldMessenger.maybeOf(context);
-  messenger
-    ?..hideCurrentSnackBar()
-    ..showSnackBar(
-      SnackBar(
-        content: Text('${metric.label} $value'),
-        duration: const Duration(milliseconds: 900),
-      ),
-    );
+  openGenericMetricAdvice(context, metric, day: day);
 }
 
 String formatMetricValue(Metric metric) {
@@ -637,18 +632,212 @@ class MetricPill extends StatelessWidget {
   }
 }
 
+/// 总览页的完整身体指标卡。所有已同步指标都能点开，未知指标也有 AI 解析页。
+const metricGridRawKeys = <String>{
+  'steps',
+  'sleep_hours',
+  'resting_hr',
+  'hrv',
+  'weight_kg',
+};
+
+class BodyMetricGrid extends StatelessWidget {
+  const BodyMetricGrid({
+    super.key,
+    required this.overview,
+    this.insight,
+    this.excludeKeys = const <String>{},
+  });
+
+  final Overview overview;
+  final OverviewInsight? insight;
+  final Set<String> excludeKeys;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    final metrics = [
+      for (final metric in overview.metrics)
+        if (!excludeKeys.contains(metric.key)) metric,
+    ];
+    if (metrics.isEmpty) {
+      return Text(
+        '没有更多指标',
+        style: Theme.of(context).textTheme.bodySmall
+            ?.copyWith(color: t.textMuted),
+      );
+    }
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final width = constraints.maxWidth;
+        final columns = width >= 980
+            ? 4
+            : width >= 680
+            ? 3
+            : width >= 330
+            ? 2
+            : 1;
+        const gap = AppSpacing.sm;
+        final cardWidth = (width - gap * (columns - 1)) / columns;
+        return Wrap(
+          spacing: gap,
+          runSpacing: gap,
+          children: [
+            for (final metric in metrics)
+              SizedBox(
+                width: cardWidth,
+                child: _BodyMetricCard(
+                  metric: metric,
+                  day: overview.date,
+                  advice: mergedAdvice(insight, overview, metric.key),
+                ),
+              ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+class _BodyMetricCard extends StatelessWidget {
+  const _BodyMetricCard({
+    required this.metric,
+    required this.day,
+    required this.advice,
+  });
+
+  final Metric metric;
+  final DateTime day;
+  final String advice;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    final color = _metricColor(t, metric.key);
+    return ContentSurface(
+      role: ContentSurfaceRole.data,
+      padding: const EdgeInsets.fromLTRB(13, 11, 12, 11),
+      onTap: () {
+        HapticFeedback.selectionClick();
+        openMetricOrHint(context, metric, day);
+      },
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              SurfaceIcon(
+                icon: _metricIcon(metric.key),
+                size: 24,
+                iconSize: 13,
+                color: color,
+              ),
+              const SizedBox(width: 7),
+              Expanded(
+                child: Text(
+                  metric.label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: t.textMuted,
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              Icon(Icons.chevron_right_rounded, size: 16, color: t.textMuted),
+            ],
+          ),
+          const SizedBox(height: 7),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.baseline,
+            textBaseline: TextBaseline.alphabetic,
+            children: [
+              Flexible(
+                child: Text(
+                  formatMetricValue(metric),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 21,
+                    fontWeight: FontWeight.w800,
+                    height: 1.05,
+                    letterSpacing: 0,
+                    fontFeatures: [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Container(height: 1, color: t.border.withValues(alpha: 0.34)),
+          const SizedBox(height: 7),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: const EdgeInsets.only(top: 1),
+                child: Icon(Icons.auto_awesome_rounded, size: 12, color: color),
+              ),
+              const SizedBox(width: 5),
+              Expanded(
+                child: Text(
+                  advice,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: t.textMuted,
+                    fontSize: 10.5,
+                    height: 1.35,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+IconData _metricIcon(String key) => switch (key) {
+  'steps' => Icons.directions_walk_rounded,
+  'active_kcal' => Icons.local_fire_department_rounded,
+  'exercise_min' => Icons.timer_rounded,
+  'resting_hr' || 'avg_hr' || 'heart_rate' => Icons.favorite_rounded,
+  'hrv' => Icons.monitor_heart_rounded,
+  'weight_kg' => Icons.monitor_weight_rounded,
+  'sleep_hours' => Icons.bedtime_rounded,
+  'distance_km' => Icons.route_rounded,
+  'flights' => Icons.stairs_rounded,
+  'stand_hours' => Icons.accessibility_new_rounded,
+  _ => Icons.insights_rounded,
+};
+
+Color _metricColor(AppTokens t, String key) => switch (key) {
+  'active_kcal' || 'exercise_min' => t.amber,
+  'resting_hr' || 'avg_hr' || 'heart_rate' => t.info,
+  'hrv' => t.amber,
+  'sleep_hours' => t.info,
+  'steps' || 'distance_km' => t.accent,
+  _ => t.textMuted,
+};
+
 /// 单项指标网格：移动端 2 列，宽屏自动扩展为 3–5 列。
 class MetricGrid extends StatelessWidget {
   const MetricGrid({
     super.key,
     required this.overview,
     this.trends = const [],
+    this.insight,
     this.onEdit,
     this.showVitals = false,
   });
 
   final Overview overview;
   final List<Overview> trends;
+  final OverviewInsight? insight;
 
   /// 长按某张卡时回调卡片 id；具体改哪个字段由页面决定。
   final ValueChanged<String>? onEdit;
@@ -662,6 +851,7 @@ class MetricGrid extends StatelessWidget {
     final t = context.tokens;
     void Function()? longPressFor(String id) =>
         onEdit == null ? null : () => onEdit!(id);
+    String adviceFor(String id) => mergedAdvice(insight, overview, id);
     final cards = <_GridMetric>[
       _GridMetric(
         id: 'steps',
@@ -672,6 +862,7 @@ class MetricGrid extends StatelessWidget {
         value: _metricValue(overview, 'steps'),
         format: (value) => fmtNumber(value),
         series: [for (final day in trends) _metricValue(day, 'steps')],
+        advice: adviceFor('steps'),
         onTap: (fromRect) => openMetricDetail(
           context,
           MetricKind.steps,
@@ -683,13 +874,14 @@ class MetricGrid extends StatelessWidget {
       ),
       _GridMetric(
         id: 'burned',
-        label: '运动消耗',
+        label: '总消耗',
         unit: 'kcal',
         icon: Icons.local_fire_department_rounded,
         color: t.amber,
         value: overview.energy.burned,
         format: fmtKcal,
         series: [for (final day in trends) day.energy.burned],
+        advice: adviceFor('burned'),
         onTap: (fromRect) => openMetricDetail(
           context,
           MetricKind.burned,
@@ -708,6 +900,7 @@ class MetricGrid extends StatelessWidget {
         value: overview.energy.intake,
         format: fmtKcal,
         series: [for (final day in trends) day.energy.intake],
+        advice: adviceFor('intake'),
         onTap: (fromRect) => openMetricDetail(
           context,
           MetricKind.intake,
@@ -726,6 +919,7 @@ class MetricGrid extends StatelessWidget {
         value: overview.waterMl.toDouble(),
         format: (value) => fmtNumber(value / 1000, fraction: 1),
         series: [for (final day in trends) day.waterMl.toDouble()],
+        advice: adviceFor('water'),
         onTap: (fromRect) => openMetricDetail(
           context,
           MetricKind.water,
@@ -747,6 +941,7 @@ class MetricGrid extends StatelessWidget {
           for (final day in trends)
             day.sleep.hours ?? _metricValue(day, 'sleep_hours'),
         ],
+        advice: adviceFor('sleep'),
         onTap: (fromRect) => openMetricDetail(
           context,
           MetricKind.sleep,
@@ -768,6 +963,7 @@ class MetricGrid extends StatelessWidget {
             overview.vitals.resting?.value,
         format: (value) => fmtNumber(value),
         series: [for (final day in trends) _metricValue(day, 'resting_hr')],
+        advice: adviceFor('resting_hr'),
         caption: _metricValue(overview, 'resting_hr') != null
             ? null
             : overview.vitals.resting == null
@@ -793,6 +989,7 @@ class MetricGrid extends StatelessWidget {
         value: _metricValue(overview, 'hrv'),
         format: (value) => fmtNumber(value),
         series: [for (final day in trends) _metricValue(day, 'hrv')],
+        advice: adviceFor('hrv'),
         onTap: (fromRect) => openMetricDetail(
           context,
           MetricKind.hrv,
@@ -811,6 +1008,7 @@ class MetricGrid extends StatelessWidget {
         value: _metricValue(overview, 'weight_kg'),
         format: (value) => fmtNumber(value, fraction: 1),
         series: [for (final day in trends) _metricValue(day, 'weight_kg')],
+        advice: adviceFor('weight_kg'),
         onTap: (fromRect) => openMetricDetail(
           context,
           MetricKind.weight,
@@ -873,9 +1071,8 @@ class MetricGrid extends StatelessWidget {
       value: hr?.value,
       format: (value) => fmtNumber(value),
       series: const [],
-      caption: hr == null
-          ? '今日与近期都没有心率'
-          : _vitalCaption(hr),
+      advice: mergedAdvice(insight, overview, 'hr'),
+      caption: hr == null ? '今日与近期都没有心率' : _vitalCaption(hr),
       onLongPress: onEdit == null ? null : () => onEdit!('hr'),
     );
   }
@@ -902,6 +1099,7 @@ class MetricGrid extends StatelessWidget {
       value: score,
       format: (value) => fmtNumber(value),
       series: const [],
+      advice: mergedAdvice(insight, overview, 'stress'),
       caption: stress == null
           ? 'HRV 数据不足，暂不评估'
           : hrv == null
@@ -950,6 +1148,7 @@ class _GridMetric {
     required this.value,
     required this.format,
     required this.series,
+    required this.advice,
     this.caption,
     this.onTap,
     this.onLongPress,
@@ -963,6 +1162,7 @@ class _GridMetric {
   final double? value;
   final String Function(double value) format;
   final List<double?> series;
+  final String advice;
 
   /// 没有趋势线时，卡片底部显示的一句话（例如"更新于 20:11"）。
   final String? caption;
@@ -1080,6 +1280,36 @@ class _MetricCard extends StatelessWidget {
                       ),
                     ),
             ),
+            const SizedBox(height: 6),
+            Container(height: 1, color: t.border.withValues(alpha: 0.34)),
+            const SizedBox(height: 7),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.only(top: 1),
+                  child: Icon(
+                    Icons.auto_awesome_rounded,
+                    size: 12,
+                    color: metric.color,
+                  ),
+                ),
+                const SizedBox(width: 5),
+                Expanded(
+                  child: Text(
+                    metric.advice,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: t.textMuted,
+                      fontSize: 10.5,
+                      height: 1.35,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ],
         ),
       ),
@@ -1138,10 +1368,7 @@ class SparklinePainter extends CustomPainter {
           ..shader = LinearGradient(
             begin: Alignment.topCenter,
             end: Alignment.bottomCenter,
-            colors: [
-              color.withValues(alpha: 0.16),
-              color.withValues(alpha: 0),
-            ],
+            colors: [color.withValues(alpha: 0.16), color.withValues(alpha: 0)],
           ).createShader(Offset.zero & size),
       );
     }

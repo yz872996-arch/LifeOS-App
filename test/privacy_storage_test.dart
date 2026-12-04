@@ -36,11 +36,7 @@ void main() {
       initialBlob: null,
     );
     final today = DateTime.now();
-    await cache.write(
-      scope: 'scope-a',
-      day: null,
-      payload: _payload(today),
-    );
+    await cache.write(scope: 'scope-a', day: null, payload: _payload(today));
 
     expect(prefs.getString(OverviewCache.keyFor('scope-a')), isNull);
     final stored = await secure.read(OverviewCache.keyFor('scope-a'));

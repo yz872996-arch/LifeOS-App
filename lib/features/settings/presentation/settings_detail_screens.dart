@@ -18,6 +18,7 @@ import '../../dashboard/data/overview_cache.dart';
 import '../../sources/application/phone_health_controller.dart';
 import '../application/ai_consent.dart';
 import '../application/theme_settings.dart';
+import 'body_profile_sheet.dart';
 
 class ThemeSettingsScreen extends ConsumerWidget {
   const ThemeSettingsScreen({super.key});
@@ -401,6 +402,15 @@ class GoalsSettings extends ConsumerWidget {
     final limit = budget.value;
     return Column(
       children: [
+        _GoalTile(
+          icon: Icons.accessibility_new_rounded,
+          title: '身体资料与基础代谢',
+          value: goals.value?.profileReady == true
+              ? 'BMR ${fmtNumber(goals.value!.bmr ?? 0, fraction: 0)} kcal'
+              : '待填写',
+          onTap: () => showBodyProfileSheet(context, ref, initial: goals.value),
+        ),
+        const Divider(height: 1),
         _GoalTile(
           icon: Icons.local_fire_department_rounded,
           title: '运动消耗目标',

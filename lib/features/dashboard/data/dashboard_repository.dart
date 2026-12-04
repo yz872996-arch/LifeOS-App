@@ -1,10 +1,12 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter/foundation.dart';
 
 import '../../../core/api/api_failure.dart';
 import '../../../core/auth/token_store.dart';
 import '../../../core/cache/scoped_memory_cache.dart';
 import '../../../core/ui/format.dart';
 import '../../auth/data/auth_repository.dart';
+import '../../auth/application/session.dart';
 import '../../settings/application/ai_consent.dart';
 import '../domain/overview.dart';
 import 'overview_cache.dart';
@@ -35,16 +37,57 @@ final budgetInsightProvider = FutureProvider.autoDispose
       return ref.read(dashboardRepositoryProvider).budgetInsight(day);
     });
 
+@immutable
+class OverviewInsightRequest {
+  const OverviewInsightRequest({required this.day, required this.fingerprint});
+
+  final DateTime day;
+  final String fingerprint;
+
+  @override
+  bool operator ==(Object other) =>
+      other is OverviewInsightRequest &&
+      other.day == day &&
+      other.fingerprint == fingerprint;
+
+  @override
+  int get hashCode => Object.hash(day, fingerprint);
+}
+
+/// 整页 AI 短建议：一次请求覆盖所有卡片，不阻塞概览首屏。
+final overviewInsightProvider = FutureProvider.autoDispose
+    .family<OverviewInsight?, OverviewInsightRequest>((ref, request) async {
+      ref.watch(accountScopeProvider);
+      if (!ref.watch(aiConsentProvider)) return null;
+      return ref
+          .read(dashboardRepositoryProvider)
+          .overviewInsight(day: request.day, fingerprint: request.fingerprint);
+    });
+
 class UserGoals {
   const UserGoals({
     required this.burnTargetKcal,
     required this.waterTargetMl,
     this.city = '',
+    this.sex = '',
+    this.age = 0,
+    this.heightCm = 0,
+    this.weightKg = 0,
+    this.activity = 'sedentary',
+    this.bmr,
+    this.profileReady = false,
   });
 
   final double burnTargetKcal;
   final double waterTargetMl;
   final String city;
+  final String sex;
+  final double age;
+  final double heightCm;
+  final double weightKg;
+  final String activity;
+  final double? bmr;
+  final bool profileReady;
 
   factory UserGoals.fromJson(Map<String, dynamic> json) {
     double read(String key, double fallback) {
@@ -56,6 +99,13 @@ class UserGoals {
       burnTargetKcal: read('burn_target_kcal', 500),
       waterTargetMl: read('water_target_ml', 2000),
       city: (json['city'] ?? '').toString().trim(),
+      sex: (json['sex'] ?? '').toString().trim(),
+      age: read('age', 0),
+      heightCm: read('height_cm', 0),
+      weightKg: read('weight_kg', 0),
+      activity: (json['activity'] ?? 'sedentary').toString().trim(),
+      bmr: json['bmr'] is num ? (json['bmr'] as num).toDouble() : null,
+      profileReady: json['profile_ready'] == true,
     );
   }
 }
@@ -256,7 +306,8 @@ class DashboardRepository {
   }) {
     final start = end.subtract(Duration(days: days - 1));
     return Future.wait([
-      for (var i = 0; i < days; i++) overview(day: start.add(Duration(days: i))),
+      for (var i = 0; i < days; i++)
+        overview(day: start.add(Duration(days: i))),
     ]);
   }
 
@@ -286,6 +337,11 @@ class DashboardRepository {
     double? burnTargetKcal,
     double? waterTargetMl,
     String? city,
+    String? sex,
+    double? age,
+    double? heightCm,
+    double? weightKg,
+    String? activity,
   }) async {
     final json = await _ref
         .read(apiClientProvider)
@@ -295,9 +351,37 @@ class DashboardRepository {
             'burn_target_kcal': ?burnTargetKcal,
             'water_target_ml': ?waterTargetMl,
             'city': ?city,
+            'sex': ?sex,
+            'age': ?age,
+            'height_cm': ?heightCm,
+            'weight_kg': ?weightKg,
+            'activity': ?activity,
           },
         );
     return UserGoals.fromJson(json);
+  }
+
+  Future<OverviewInsight?> overviewInsight({
+    required DateTime day,
+    required String fingerprint,
+  }) async {
+    try {
+      final json = await _ref
+          .read(apiClientProvider)
+          .postJson(
+            '/api/v1/insight/overview',
+            data: {'day': fmtIsoDay(day)},
+            receiveTimeout: const Duration(seconds: 10),
+          );
+      return OverviewInsight.fromJson(json);
+    } on ApiFailure catch (failure) {
+      if (failure.isUnauthorized) {
+        await reportUnauthorized(_ref, failure);
+      }
+      return null;
+    } catch (_) {
+      return null;
+    }
   }
 
   Future<String?> budgetInsight(String day) async {

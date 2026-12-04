@@ -371,8 +371,7 @@ void main() {
         authRepositoryProvider.overrideWith(
           (ref) => _FakeAuthRepository(
             ref,
-            () async =>
-                throw const ApiFailure(ApiFailureKind.timeout, '连接超时'),
+            () async => throw const ApiFailure(ApiFailureKind.timeout, '连接超时'),
           ),
         ),
       ],
