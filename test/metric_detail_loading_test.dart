@@ -143,7 +143,19 @@ void main() {
     await tester.tap(find.text('打开详情'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 120));
-    expect(find.byKey(const ValueKey('metric-flight-card')), findsOneWidget);
+    final flight = find.byKey(const ValueKey('metric-flight-card'));
+    expect(flight, findsOneWidget);
+    expect(
+      find.descendant(of: flight, matching: find.byType(Material)),
+      findsWidgets,
+    );
+    final flightLabel = find.descendant(of: flight, matching: find.text('步数'));
+    final effectiveStyle = DefaultTextStyle.of(tester.element(flightLabel))
+        .style;
+    expect(effectiveStyle.color, isNot(const Color(0xD0FF0000)));
+    expect(effectiveStyle.fontSize, isNot(48));
+    final label = tester.widget<Text>(flightLabel);
+    expect(label.style?.color, AppTheme.light().textTheme.bodyMedium?.color);
 
     await tester.pump(const Duration(milliseconds: 520));
     final detail = find.byType(MetricDetailScreen);

@@ -561,7 +561,7 @@ const Map<String, _MetricSpec> _metricSpecs = {
   ),
   'hrv': _MetricSpec(label: 'HRV', unit: 'ms', metricKey: 'hrv'),
   'weight': _MetricSpec(label: '体重', unit: 'kg', metricKey: 'weight_kg'),
-  'hr': _MetricSpec(label: '心率', unit: 'bpm', metricKey: 'avg_hr'),
+  'hr': _MetricSpec(label: '心率', unit: 'bpm', metricKey: 'heart_rate'),
 };
 
 double? _overviewMetricValue(Overview overview, String key) {

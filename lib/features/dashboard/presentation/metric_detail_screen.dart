@@ -523,48 +523,67 @@ class _MetricFlipTransition extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: animation,
-      child: child,
-      builder: (context, child) {
-        final raw = animation.value.clamp(0.0, 1.0);
-        // GSAP power4.out for the geometry, a short delayed fade for the page.
-        final geometry = AppMotion.power4Out.transform(raw);
-        final pageFade = const Interval(
-          0.28,
-          1,
-          curve: AppMotion.power2Out,
-        ).transform(raw);
-        final flightFade =
-            1 - const Interval(0.66, 1, curve: Curves.easeOut).transform(raw);
-        final rect = Rect.lerp(fromRect, targetRect, geometry)!;
-        final radius = BorderRadius.circular(
-          14 + (AppRadius.xl - 14) * geometry,
-        );
-        return Stack(
-          fit: StackFit.expand,
-          children: [
-            if (fadePage)
-              Opacity(opacity: pageFade.clamp(0.0, 1.0), child: child)
-            else
-              child!,
-            if (flightFade > 0)
-              Positioned.fromRect(
-                rect: rect,
-                child: IgnorePointer(
-                  child: Opacity(
-                    opacity: flightFade.clamp(0.0, 1.0),
-                    child: _MetricFlightCard(
-                      kind: kind,
-                      valueText: valueText,
-                      borderRadius: radius,
+    final page = RepaintBoundary(child: child);
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        if (fadePage)
+          AnimatedBuilder(
+            animation: animation,
+            child: page,
+            builder: (context, page) {
+              final raw = animation.value.clamp(0.0, 1.0);
+              final pageFade = const Interval(
+                0.28,
+                1,
+                curve: AppMotion.power2Out,
+              ).transform(raw);
+              return Opacity(opacity: pageFade.clamp(0.0, 1.0), child: page);
+            },
+          )
+        else
+          page,
+        // Keep the page layer stable and rebuild only the small flying card.
+        Positioned.fill(
+          child: IgnorePointer(
+            child: AnimatedBuilder(
+              animation: animation,
+              builder: (context, _) {
+                final raw = animation.value.clamp(0.0, 1.0);
+                final geometry = AppMotion.power4Out.transform(raw);
+                final flightFade =
+                    1 -
+                    const Interval(
+                      0.66,
+                      1,
+                      curve: Curves.easeOut,
+                    ).transform(raw);
+                if (flightFade <= 0) return const SizedBox.shrink();
+                final rect = Rect.lerp(fromRect, targetRect, geometry)!;
+                final radius = BorderRadius.circular(
+                  14 + (AppRadius.xl - 14) * geometry,
+                );
+                return Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    Positioned.fromRect(
+                      rect: rect,
+                      child: Opacity(
+                        opacity: flightFade.clamp(0.0, 1.0),
+                        child: _MetricFlightCard(
+                          kind: kind,
+                          valueText: valueText,
+                          borderRadius: radius,
+                        ),
+                      ),
                     ),
-                  ),
-                ),
-              ),
-          ],
-        );
-      },
+                  ],
+                );
+              },
+            ),
+          ),
+        ),
+      ],
     );
   }
 }
@@ -586,75 +605,81 @@ class _MetricFlightCard extends StatelessWidget {
     final light = Theme.of(context).brightness == Brightness.light;
     return RepaintBoundary(
       key: const ValueKey('metric-flight-card'),
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          borderRadius: borderRadius,
-          border: Border.all(color: t.glassStroke.withValues(alpha: 0.56)),
-          gradient: LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: light
-                ? [
-                    t.surface.withValues(alpha: 0.97),
-                    t.surface.withValues(alpha: 0.88),
-                  ]
-                : [
-                    t.surface.withValues(alpha: 0.92),
-                    t.surface.withValues(alpha: 0.76),
-                  ],
-          ),
-          boxShadow: [
-            BoxShadow(
-              color: t.shadow.withValues(alpha: light ? 0.30 : 0.40),
-              blurRadius: 18,
-              offset: const Offset(0, 8),
+      child: Material(
+        type: MaterialType.transparency,
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            borderRadius: borderRadius,
+            border: Border.all(color: t.glassStroke.withValues(alpha: 0.56)),
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: light
+                  ? [
+                      t.surface.withValues(alpha: 0.97),
+                      t.surface.withValues(alpha: 0.88),
+                    ]
+                  : [
+                      t.surface.withValues(alpha: 0.92),
+                      t.surface.withValues(alpha: 0.76),
+                    ],
             ),
-          ],
-        ),
-        child: ClipRRect(
-          borderRadius: borderRadius,
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: FittedBox(
-              fit: BoxFit.scaleDown,
-              alignment: Alignment.topLeft,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      SurfaceIcon(
-                        icon: kind.icon,
-                        size: 34,
-                        iconSize: 18,
-                        color: kind.color(t),
-                      ),
-                      const SizedBox(width: AppSpacing.sm),
+            boxShadow: [
+              BoxShadow(
+                color: t.shadow.withValues(alpha: light ? 0.30 : 0.40),
+                blurRadius: 18,
+                offset: const Offset(0, 8),
+              ),
+            ],
+          ),
+          child: ClipRRect(
+            borderRadius: borderRadius,
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.topLeft,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        SurfaceIcon(
+                          icon: kind.icon,
+                          size: 34,
+                          iconSize: 18,
+                          color: kind.color(t),
+                        ),
+                        const SizedBox(width: AppSpacing.sm),
+                        Text(
+                          kind.label,
+                          style: TextStyle(
+                            color: t.text,
+                            fontSize: 16,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 0,
+                          ),
+                        ),
+                      ],
+                    ),
+                    if (valueText != null) ...[
+                      const SizedBox(height: 12),
                       Text(
-                        kind.label,
-                        style: const TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w700,
+                        valueText!,
+                        style: TextStyle(
+                          color: t.text,
+                          fontSize: 34,
+                          height: 1.05,
+                          fontWeight: FontWeight.w800,
                           letterSpacing: 0,
+                          fontFeatures: const [FontFeature.tabularFigures()],
                         ),
                       ),
                     ],
-                  ),
-                  if (valueText != null) ...[
-                    const SizedBox(height: 12),
-                    Text(
-                      valueText!,
-                      style: const TextStyle(
-                        fontSize: 34,
-                        height: 1.05,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: 0,
-                      ),
-                    ),
                   ],
-                ],
+                ),
               ),
             ),
           ),

@@ -210,6 +210,7 @@ Overview applyDayOverride(Overview overview, DayOverride? override) {
 const Map<String, (String, String)> _metricDefaults = {
   'steps': ('步数', '步'),
   'avg_hr': ('心率', 'bpm'),
+  'heart_rate': ('实时心率', 'bpm'),
   'resting_hr': ('静息心率', 'bpm'),
   'hrv': ('HRV', 'ms'),
   'weight_kg': ('体重', 'kg'),
