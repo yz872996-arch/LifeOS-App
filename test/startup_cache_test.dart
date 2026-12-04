@@ -315,7 +315,7 @@ void main() {
     expect(container.read(sessionProvider).value?.signedIn, isFalse);
   });
 
-  test('缓存服务器失联时回退到构建内置地址', () async {
+  test('缓存服务器失联时切回内置地址并丢弃旧令牌', () async {
     final store = await _storedSession();
     var calls = 0;
     final container = ProviderContainer(
@@ -345,10 +345,13 @@ void main() {
     expect(container.read(sessionProvider).value?.signedIn, isTrue);
     await _flush();
 
-    expect(calls, 2);
+    // 只请求一次：令牌不跨域名带过去，所以不在新地址重试 me()。
+    expect(calls, 1);
     expect(store.cachedServerUrl, 'http://127.0.0.1:8000');
-    expect(container.read(sessionProvider).value?.user?.displayName, '回退成功');
-    expect(container.read(sessionProvider).value?.offline, isFalse);
+    expect(store.cachedToken, isNull);
+    final session = container.read(sessionProvider).value;
+    expect(session?.signedIn, isFalse);
+    expect(session?.notice, isNotNull);
   });
 
   test('回前台只刷新今天，并遵守 60 秒节流', () {

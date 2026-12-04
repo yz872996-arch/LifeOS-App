@@ -117,6 +117,14 @@ class SessionController extends AsyncNotifier<SessionState> {
         state = const AsyncData(SessionState.signedOut(notice: '登录已失效，请重新登录'));
         return;
       }
+      // 换地址时会把令牌丢掉；本地已经没有凭证，就别再显示“离线已登录”。
+      if ((store.cachedToken ?? '').isEmpty) {
+        ref.read(accountScopeProvider.notifier).refresh();
+        state = const AsyncData(
+          SessionState.signedOut(notice: '服务器地址已失效，请重新登录'),
+        );
+        return;
+      }
       final current = state.value;
       if (current?.signedIn == true && current?.user != null) {
         state = AsyncData(
@@ -167,7 +175,8 @@ class SessionController extends AsyncNotifier<SessionState> {
         rethrow;
       }
       await ref.read(serverUrlProvider.notifier).save(fallback);
-      return repository.me();
+      // 不在新地址重试：令牌已经丢弃，带过去只会是 401。
+      rethrow;
     }
   }
 
