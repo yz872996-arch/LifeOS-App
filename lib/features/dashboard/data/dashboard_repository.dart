@@ -235,14 +235,29 @@ class DashboardRepository {
       }
       return values;
     } on ApiFailure catch (failure) {
-      if (failure.statusCode != 404) rethrow;
-      // 兼容尚未升级批量接口的旧服务器。
-      final start = end.subtract(Duration(days: days - 1));
-      return Future.wait([
-        for (var i = 0; i < days; i++)
-          overview(day: start.add(Duration(days: i))),
-      ]);
+      if (failure.isUnauthorized) rethrow;
+      // 旧服务器没有批量接口（404），或批量返回的条数/格式不可用，
+      // 都退回逐日拉取。授权类错误不在此列，避免降级掩盖掉登录失效。
+      if (failure.statusCode != 404 &&
+          failure.kind != ApiFailureKind.badResponse) {
+        rethrow;
+      }
+      return _fetchRangeByDay(end: end, days: days);
+    } on Object {
+      // 批量载荷结构异常（解析失败）同样降级，别让一天的脏数据拖垮整段趋势。
+      return _fetchRangeByDay(end: end, days: days);
     }
+  }
+
+  /// 逐日兜底。实际调用方最多 7 天，不会造成请求风暴。
+  Future<List<Overview>> _fetchRangeByDay({
+    required DateTime end,
+    required int days,
+  }) {
+    final start = end.subtract(Duration(days: days - 1));
+    return Future.wait([
+      for (var i = 0; i < days; i++) overview(day: start.add(Duration(days: i))),
+    ]);
   }
 
   Future<double?> dailyBudget() async {

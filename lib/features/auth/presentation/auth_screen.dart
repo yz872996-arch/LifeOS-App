@@ -92,6 +92,32 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
     if (value == null || !mounted) return;
     final normalized = ApiClient.normalizeBaseUrl(value);
     if (normalized.isEmpty) return;
+    // 地址一改，凭据和健康数据就发往另一台机器，必须显式确认一次。
+    if (normalized != ApiClient.normalizeBaseUrl(_server.text)) {
+      final host = normalized.replaceFirst(RegExp(r'^https?://'), '');
+      final trusted = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('确认服务器'),
+          content: Text(
+            '接下来会连接到：\n\n$host\n\n'
+            '这台服务器会收到你的账号密码和全部健康数据。'
+            '如果它不是你自己搭建、或你完全信任的服务器，请不要连接。',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(false),
+              child: const Text('取消'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(context).pop(true),
+              child: const Text('确认连接'),
+            ),
+          ],
+        ),
+      );
+      if (trusted != true || !mounted) return;
+    }
     await ref.read(serverUrlProvider.notifier).save(normalized);
     if (!mounted) return;
     setState(() {
@@ -182,9 +208,13 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
             deviceName: _deviceName.text,
           );
     if (!mounted) return;
+    // 成功时让系统密码管理器保存；失败时不要把错密码存进钥匙串。
+    TextInput.finishAutofillContext(shouldSave: error == null);
     setState(() {
       _submitting = false;
       _error = error;
+      // 失败后清空密码，避免明文密码一直留在输入框里。
+      if (error != null && _mode == _AuthMode.login) _password.clear();
     });
   }
 
@@ -327,6 +357,8 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                               TextFormField(
                                 controller: _username,
                                 autocorrect: false,
+                                enableSuggestions: false,
+                                autofillHints: const [AutofillHints.username],
                                 textInputAction: TextInputAction.next,
                                 maxLength: 24,
                                 decoration: const InputDecoration(
@@ -348,6 +380,11 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                               TextFormField(
                                 controller: _password,
                                 obscureText: _obscurePassword,
+                                autofillHints: [
+                                  isRegister
+                                      ? AutofillHints.newPassword
+                                      : AutofillHints.password,
+                                ],
                                 textInputAction: isRegister
                                     ? TextInputAction.next
                                     : TextInputAction.done,

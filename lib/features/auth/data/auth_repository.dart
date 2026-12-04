@@ -387,12 +387,31 @@ class AuthRepository {
   }
 }
 
-/// 服务端历史版本返回 `YYYY-MM-DD HH:MM:SS`（无时区）；
-/// 新版本若带 Z 或偏移量，则先转换到本机时区再按绝对时间使用。
+/// 服务端历史版本返回 `YYYY-MM-DD HH:MM:SS`，没有时区，那是**服务器**本地
+/// 时间（Asia/Shanghai）。按本机时区解释会在跨时区设备上把邀请码和加入
+/// 申请的过期时间算偏几个小时，所以这里按服务器偏移还原成绝对时间。
+///
+/// 新版本带 `Z` 或 `+08:00` 之类偏移量，直接按绝对时间解析。
+const Duration serverUtcOffset = Duration(hours: 8);
+
+final RegExp _explicitZone = RegExp(r'(?:[Zz]|[+-]\d{2}:?\d{2})$');
+
 DateTime? parseServerDateTime(Object? value) {
   final text = (value ?? '').toString().trim().replaceFirst(' ', 'T');
   if (text.isEmpty) return null;
   final parsed = DateTime.tryParse(text);
   if (parsed == null) return null;
-  return parsed.isUtc ? parsed.toLocal() : parsed;
+  if (_explicitZone.hasMatch(text)) return parsed.toLocal();
+  // 无时区：先当作 UTC 读数，再减掉服务器偏移，得到真正的时刻。
+  final wallClock = DateTime.utc(
+    parsed.year,
+    parsed.month,
+    parsed.day,
+    parsed.hour,
+    parsed.minute,
+    parsed.second,
+    parsed.millisecond,
+    parsed.microsecond,
+  );
+  return wallClock.subtract(serverUtcOffset).toLocal();
 }

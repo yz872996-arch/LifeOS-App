@@ -173,7 +173,7 @@ Future<List<Overview>> _loadTrendSeries(
     return await repository.overviewRange(end: end, days: days.length);
   } on ApiFailure catch (failure) {
     if (failure.isUnauthorized) {
-      await ref.read(sessionProvider.notifier).handleUnauthorized();
+      await reportUnauthorized(ref, failure);
       rethrow;
     }
     return Future.wait([
@@ -191,7 +191,7 @@ Future<Overview> _loadTrendDay(
     return await repository.overview(day: day);
   } on ApiFailure catch (failure) {
     if (failure.isUnauthorized) {
-      await ref.read(sessionProvider.notifier).handleUnauthorized();
+      await reportUnauthorized(ref, failure);
       rethrow;
     }
     return Overview.empty(day);
@@ -310,7 +310,7 @@ Future<MetricAnalysis?> _requestInsight(
     );
   } on ApiFailure catch (failure) {
     if (failure.isUnauthorized) {
-      await ref.read(sessionProvider.notifier).handleUnauthorized();
+      await reportUnauthorized(ref, failure);
       rethrow;
     }
     return null;

@@ -10,6 +10,7 @@ import 'package:lifeos_app/features/auth/data/auth_repository.dart';
 import 'package:lifeos_app/features/dashboard/application/day_override.dart';
 import 'package:lifeos_app/features/dashboard/application/overview_controller.dart';
 import 'package:lifeos_app/features/dashboard/data/dashboard_repository.dart';
+import 'package:lifeos_app/features/dashboard/data/overview_cache.dart';
 import 'package:lifeos_app/features/dashboard/domain/overview.dart';
 import 'package:lifeos_app/features/dashboard/presentation/metric_detail_screen.dart';
 import 'package:lifeos_app/features/friends/data/friends_repository.dart';
@@ -196,6 +197,85 @@ void main() {
     );
   });
 
+  test('首次磁盘读取不会让已删除的手动修正复活', () async {
+    final day = DateTime(2026, 12, 1);
+    const scope = 'local|anonymous';
+    final storageKey = DayOverrideController.storageKey(scope);
+    SharedPreferences.setMockInitialValues({
+      storageKey: jsonEncode({
+        '2026-12-01': DayOverride.fromOverview(
+          _overview(day),
+          intake: 900,
+        ).toJson(),
+      }),
+    });
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+
+    final notifier = container.read(dayOverrideProvider.notifier);
+    await notifier.clear(day);
+    await pumpEventQueue();
+
+    expect(container.read(dayOverrideProvider), isEmpty);
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getString(storageKey), isNull);
+  });
+
+  test('超过 31 天的快照不再报告写入时刻', () async {
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    final cache = OverviewCache(prefs);
+    const scope = 'local|anonymous';
+    final day = DateTime(2026, 12, 1);
+    const payload = {
+      'date': '2026-12-01',
+      'energy': {'intake': 1200, 'burned': 0},
+    };
+
+    await cache.write(
+      scope: scope,
+      day: day,
+      payload: payload,
+      fetchedAt: DateTime.now().subtract(const Duration(days: 40)),
+    );
+    expect(cache.readFetchedAtNow(scope: scope, day: day), isNull);
+
+    await cache.write(scope: scope, day: day, payload: payload);
+    expect(cache.readFetchedAtNow(scope: scope, day: day), isNotNull);
+  });
+
+  test('首次加载期间的手动修正不会互相覆盖', () async {
+    final first = DateTime(2026, 12, 1);
+    final second = DateTime(2026, 12, 2);
+    const scope = 'local|anonymous';
+    final storageKey = DayOverrideController.storageKey(scope);
+    SharedPreferences.setMockInitialValues({
+      storageKey: jsonEncode({
+        '2026-12-01': DayOverride.fromOverview(
+          _overview(first),
+          intake: 900,
+        ).toJson(),
+      }),
+    });
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+
+    final notifier = container.read(dayOverrideProvider.notifier);
+    // 磁盘读取还没结束时就开始写第二天：两天都必须保留。
+    await notifier.save(
+      second,
+      DayOverride.fromOverview(_overview(second), intake: 700),
+    );
+    await pumpEventQueue();
+
+    final state = container.read(dayOverrideProvider);
+    expect(state.keys, containsAll(<String>['2026-12-01', '2026-12-02']));
+    final prefs = await SharedPreferences.getInstance();
+    final persisted =
+        jsonDecode(prefs.getString(storageKey)!) as Map<String, dynamic>;
+    expect(persisted.keys, containsAll(<String>['2026-12-01', '2026-12-02']));
+  });
+
   test('money formatting keeps two decimal places', () {
     expect(fmtMoney(12.34), '12.34');
     expect(fmtMoney(0.05), '0.05');
@@ -222,7 +302,8 @@ void main() {
       expect(utc!.isUtc, isFalse);
       expect(utc.isAtSameMomentAs(DateTime.utc(2026, 12, 1)), isTrue);
       expect(offset!.isAtSameMomentAs(DateTime.utc(2026, 12, 1)), isTrue);
-      expect(legacy, DateTime(2026, 12, 1, 8));
+      // 无时区按服务器本地时间（+08:00）解释，与设备所在时区无关。
+      expect(legacy!.isAtSameMomentAs(DateTime.utc(2026, 12, 1)), isTrue);
     },
   );
 

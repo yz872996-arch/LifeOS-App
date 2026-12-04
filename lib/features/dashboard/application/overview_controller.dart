@@ -57,9 +57,7 @@ final overviewTrendProvider = FutureProvider.autoDispose<List<Overview>>((
   try {
     return await repository.overviewRange(end: end, days: 7);
   } on ApiFailure catch (failure) {
-    if (failure.isUnauthorized) {
-      await ref.read(sessionProvider.notifier).handleUnauthorized();
-    }
+    await reportUnauthorized(ref, failure);
     rethrow;
   }
 });
@@ -300,9 +298,7 @@ class OverviewController extends AsyncNotifier<Overview> {
       unawaited(ref.read(dayOverrideProvider.notifier).reconcile(overview));
       return overview;
     } on ApiFailure catch (failure) {
-      if (failure.isUnauthorized) {
-        await ref.read(sessionProvider.notifier).handleUnauthorized();
-      }
+      await reportUnauthorized(ref, failure);
       rethrow;
     }
   }

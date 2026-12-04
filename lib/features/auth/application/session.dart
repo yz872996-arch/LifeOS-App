@@ -435,10 +435,19 @@ class SessionController extends AsyncNotifier<SessionState> {
     return null;
   }
 
-  Future<void> handleUnauthorized() async {
+  Future<void>? _unauthorizedCleanup;
+
+  /// 401 的统一入口：多个请求同时失败时只清理一次登录态。
+  Future<void> handleUnauthorized() {
     _generation++;
     final current = state.value;
-    if (current != null && !current.signedIn) return;
+    if (current != null && !current.signedIn) return Future<void>.value();
+    return _unauthorizedCleanup ??= _cleanupUnauthorized().whenComplete(() {
+      _unauthorizedCleanup = null;
+    });
+  }
+
+  Future<void> _cleanupUnauthorized() async {
     final scope = ref.read(accountScopeProvider);
     try {
       await ref.read(tokenStoreProvider).clearToken();
@@ -450,4 +459,10 @@ class SessionController extends AsyncNotifier<SessionState> {
     ref.read(accountScopeProvider.notifier).refresh();
     state = const AsyncData(SessionState.signedOut(notice: '登录已失效，请重新登录'));
   }
+}
+
+/// 各 provider 处理 `ApiFailure` 时统一调用这里，不要各自再写一遍 401 分支。
+Future<void> reportUnauthorized(Ref ref, ApiFailure failure) async {
+  if (!failure.isUnauthorized) return;
+  await ref.read(sessionProvider.notifier).handleUnauthorized();
 }

@@ -213,14 +213,11 @@ class OverviewCache {
       final fetchedAt = DateTime.tryParse((entry['at'] ?? '').toString())
           ?.toLocal();
       if (fetchedAt == null) return null;
-      final now = DateTime.now();
-      if (now.difference(fetchedAt) > _maxAge ||
-          fetchedAt.isAfter(now.add(const Duration(minutes: 1)))) {
-        return null;
-      }
+      if (!_isFresh(fetchedAt)) return null;
       final payload = entry['payload'];
       if (payload is! Map) return null;
       final overview = Overview.fromJson(Map<String, dynamic>.from(payload));
+      final now = DateTime.now();
       final expected = requestedDay ?? now;
       if (!_sameDay(overview.date, expected)) return null;
       return overview;
@@ -236,10 +233,21 @@ class OverviewCache {
       if (decoded is! Map) return null;
       final entry = decoded[slotFor(requestedDay)];
       if (entry is! Map) return null;
-      return DateTime.tryParse((entry['at'] ?? '').toString())?.toLocal();
+      final fetchedAt = DateTime.tryParse((entry['at'] ?? '').toString())
+          ?.toLocal();
+      if (fetchedAt == null || !_isFresh(fetchedAt)) return null;
+      return fetchedAt;
     } catch (_) {
       return null;
     }
+  }
+
+  /// 超过 31 天的快照和明显来自未来的时间戳都不算数，
+  /// 免得离线横幅把一个月前的写入时刻当成"刚才同步过"。
+  bool _isFresh(DateTime at) {
+    final now = DateTime.now();
+    if (at.isAfter(now.add(const Duration(minutes: 1)))) return false;
+    return now.difference(at) <= _maxAge;
   }
 
   Map<String, dynamic> _prune(Map<String, dynamic> entries) {

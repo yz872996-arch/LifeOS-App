@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lifeos_app/core/api/api_client.dart';
+import 'package:lifeos_app/core/api/api_failure.dart';
 import 'package:lifeos_app/features/auth/data/auth_repository.dart';
 import 'package:lifeos_app/features/dashboard/data/dashboard_repository.dart';
 
@@ -11,6 +12,7 @@ class _RangeApi extends ApiClient {
 
   final Future<Map<String, dynamic>> Function(int call) respond;
   int calls = 0;
+  int singleCalls = 0;
 
   @override
   Future<Map<String, dynamic>> getJson(
@@ -24,6 +26,11 @@ class _RangeApi extends ApiClient {
     if (path == '/api/v1/overview/range') {
       calls++;
       return respond(calls);
+    }
+    if (path == '/api/v1/overview') {
+      singleCalls++;
+      final day = DateTime.parse('${query?['day']}');
+      return Future.value(_dayPayload(day));
     }
     throw UnimplementedError(path);
   }
@@ -87,5 +94,43 @@ void main() {
     await repo.overviewRange(end: DateTime(2026, 12, 3));
 
     expect(api.calls, 1);
+  });
+
+  test('批量返回天数不完整时退回逐日拉取', () async {
+    final api = _RangeApi(
+      (_) async => _rangePayload(DateTime(2026, 12, 3), 3),
+    );
+    final container = ProviderContainer(
+      overrides: [apiClientProvider.overrideWithValue(api)],
+    );
+    addTearDown(container.dispose);
+    final repo = container.read(dashboardRepositoryProvider);
+
+    final values = await repo.overviewRange(end: DateTime(2026, 12, 3));
+
+    expect(values, hasLength(7));
+    expect(api.calls, 1);
+    expect(api.singleCalls, 7);
+  });
+
+  test('未授权时不降级逐日拉取', () async {
+    final api = _RangeApi(
+      (_) async => throw const ApiFailure(
+        ApiFailureKind.unauthorized,
+        '登录已失效，请重新登录',
+        statusCode: 401,
+      ),
+    );
+    final container = ProviderContainer(
+      overrides: [apiClientProvider.overrideWithValue(api)],
+    );
+    addTearDown(container.dispose);
+    final repo = container.read(dashboardRepositoryProvider);
+
+    await expectLater(
+      repo.overviewRange(end: DateTime(2026, 12, 3)),
+      throwsA(isA<ApiFailure>()),
+    );
+    expect(api.singleCalls, 0);
   });
 }

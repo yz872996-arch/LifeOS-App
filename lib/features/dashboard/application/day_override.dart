@@ -325,11 +325,16 @@ class DayOverrideController extends Notifier<Map<String, DayOverride>> {
   static const _keyPrefix = 'dashboard.day_overrides.v2';
   String _scope = 'local|anonymous';
   int _loadGeneration = 0;
+  int _persistGeneration = 0;
+
+  /// 首次磁盘读取完成前，任何修改都要等它落地，否则旧数据会把
+  /// 刚做的删除/修改覆盖回去（“已过时的手动修正复活”）。
+  Future<void> _ready = Future<void>.value();
 
   @override
   Map<String, DayOverride> build() {
     _scope = ref.watch(accountScopeProvider);
-    _load(_scope);
+    _ready = _load(_scope);
     return const {};
   }
 
@@ -366,6 +371,7 @@ class DayOverrideController extends Notifier<Map<String, DayOverride>> {
   DayOverride? of(DateTime day) => state[fmtIsoDay(day)];
 
   Future<void> save(DateTime day, DayOverride override) async {
+    await _ready;
     final scope = _scope;
     final next = Map<String, DayOverride>.from(state);
     final key = fmtIsoDay(day);
@@ -379,6 +385,7 @@ class DayOverrideController extends Notifier<Map<String, DayOverride>> {
   }
 
   Future<void> clear(DateTime day) async {
+    await _ready;
     final scope = _scope;
     final next = Map<String, DayOverride>.from(state)..remove(fmtIsoDay(day));
     state = next;
@@ -386,6 +393,7 @@ class DayOverrideController extends Notifier<Map<String, DayOverride>> {
   }
 
   Future<void> toggleLock(DateTime day) async {
+    await _ready;
     final scope = _scope;
     final key = fmtIsoDay(day);
     final current = state[key];
@@ -398,6 +406,7 @@ class DayOverrideController extends Notifier<Map<String, DayOverride>> {
 
   /// 服务端拉到新数据时调用：未锁定的修改如果已经过时就让位。
   Future<void> reconcile(Overview overview) async {
+    await _ready;
     final scope = _scope;
     final key = fmtIsoDay(overview.date);
     final current = state[key];
@@ -408,9 +417,11 @@ class DayOverrideController extends Notifier<Map<String, DayOverride>> {
   }
 
   Future<void> _persist(String scope, Map<String, DayOverride> value) async {
-    if (scope != _scope) return;
+    final generation = ++_persistGeneration;
     try {
       final prefs = await SharedPreferences.getInstance();
+      // 更晚的一次写入已经排队或已落盘时，这次的结果作废，避免乱序覆盖。
+      if (generation != _persistGeneration || scope != _scope) return;
       final key = _keyFor(scope);
       if (value.isEmpty) {
         await prefs.remove(key);
