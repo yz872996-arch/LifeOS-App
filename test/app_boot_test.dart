@@ -103,4 +103,28 @@ void main() {
     expect(find.text('欢迎回来'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('修改服务器地址后弹窗退场不会触发框架断言', (tester) async {
+    await tester.pumpWidget(_app(welcomed: true));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 4));
+
+    await tester.tap(find.byTooltip('修改服务器地址'));
+    await tester.pumpAndSettle();
+    expect(find.text('服务器地址'), findsOneWidget);
+
+    await tester.enterText(
+      find.byType(EditableText).last,
+      'http://10.0.2.2:8130',
+    );
+    await tester.tap(find.text('保存'));
+    // The dialog is still running its exit transition when showDialog returns.
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    expect(tester.takeException(), isNull);
+    expect(find.text('确认服务器'), findsOneWidget);
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+  });
 }

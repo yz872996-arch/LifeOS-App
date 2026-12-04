@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoPageRoute;
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -11,6 +12,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/ui/detail_scaffold.dart';
 import '../../../core/ui/format.dart';
 import '../../../core/ui/liquid_glass.dart';
+import '../../../core/ui/loading_skeleton.dart';
 import '../../../core/ui/motion.dart';
 import '../../auth/application/session.dart';
 import '../../auth/data/auth_repository.dart';
@@ -331,39 +333,335 @@ Future<void> openMetricDetail(
   MetricKind kind, {
   DateTime? day,
   double? initialValue,
+  Rect? fromRect,
 }) {
   final request = MetricRequest(kind, day ?? DateTime.now());
   // 详情页必须推到根 Navigator。若推到 StatefulShell 的分支 Navigator，
   // AppFrame 的悬浮顶栏会留在下面，详情页自己的 DetailScaffold 再画一层，
   // 就会出现两层导航栏并且返回按钮被遮挡。
-  return Navigator.of(context, rootNavigator: true).push(
-    PageRouteBuilder<void>(
-      transitionDuration: AppMotion.standard,
-      reverseTransitionDuration: AppMotion.quick,
-      pageBuilder: (context, animation, secondary) => MetricDetailScreen(
+  final navigator = Navigator.of(context, rootNavigator: true);
+  final page = MetricDetailScreen(
+    kind: kind,
+    day: request.normalizedDay,
+    initialValue: initialValue,
+  );
+  final targetRect = _detailHeroRect(context);
+  final valueText = initialValue == null ? null : kind.format(initialValue);
+  // iOS keeps the native interactive-pop gesture and layers the same card
+  // flight on top. Android uses the non-interactive custom rectangle route.
+  if (Theme.of(context).platform == TargetPlatform.iOS) {
+    return navigator.push(
+      _MetricCupertinoRoute(
+        builder: (_) => page,
         kind: kind,
-        day: request.normalizedDay,
-        initialValue: initialValue,
+        fromRect: fromRect,
+        targetRect: targetRect,
+        valueText: valueText,
       ),
-      transitionsBuilder: (context, animation, secondary, child) {
-        if (MediaQuery.disableAnimationsOf(context)) return child;
-        final curved = CurvedAnimation(
-          parent: animation,
-          curve: AppMotion.power3Out,
-        );
-        return FadeTransition(
-          opacity: curved,
-          child: SlideTransition(
-            position: Tween<Offset>(
-              begin: const Offset(0, 0.03),
-              end: Offset.zero,
-            ).animate(curved),
-            child: child,
-          ),
-        );
-      },
+    );
+  }
+  return navigator.push(
+    _MetricFlipRoute(
+      kind: kind,
+      fromRect: fromRect,
+      targetRect: targetRect,
+      valueText: valueText,
+      child: page,
     ),
   );
+}
+
+Rect _detailHeroRect(BuildContext context) {
+  final media = MediaQuery.of(context);
+  final width = media.size.width;
+  final contentWidth = math.min(760.0, width - AppSpacing.page * 2);
+  final left = (width - contentWidth) / 2;
+  final top = media.padding.top + 8 + 56 + AppSpacing.sm + AppSpacing.xs;
+  return Rect.fromLTWH(left, top, contentWidth, 114);
+}
+
+/// Cupertino route with an extra GSAP Flip-style card layer.
+///
+/// The mixin still owns the left-edge gesture, so the native interactive pop
+/// remains intact while the card geometry follows the route animation.
+class _MetricCupertinoRoute extends CupertinoPageRoute<void> {
+  _MetricCupertinoRoute({
+    required super.builder,
+    required this.kind,
+    required this.fromRect,
+    required this.targetRect,
+    required this.valueText,
+  });
+
+  final MetricKind kind;
+  final Rect? fromRect;
+  final Rect targetRect;
+  final String? valueText;
+
+  @override
+  Duration get transitionDuration => AppMotion.page;
+
+  @override
+  Duration get reverseTransitionDuration => AppMotion.section;
+
+  @override
+  Widget buildTransitions(
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+    Widget child,
+  ) {
+    final source = fromRect;
+    final native = super.buildTransitions(
+      context,
+      animation,
+      secondaryAnimation,
+      child,
+    );
+    if (source == null || MediaQuery.disableAnimationsOf(context)) {
+      return native;
+    }
+    return _MetricFlipTransition(
+      animation: animation,
+      fromRect: source,
+      targetRect: targetRect,
+      kind: kind,
+      valueText: valueText,
+      fadePage: false,
+      child: native,
+    );
+  }
+}
+
+class _MetricFlipRoute extends PageRoute<void> {
+  _MetricFlipRoute({
+    required this.kind,
+    required this.fromRect,
+    required this.targetRect,
+    required this.valueText,
+    required this.child,
+  });
+
+  final MetricKind kind;
+  final Rect? fromRect;
+  final Rect targetRect;
+  final String? valueText;
+  final Widget child;
+
+  @override
+  Duration get transitionDuration => const Duration(milliseconds: 380);
+
+  @override
+  Duration get reverseTransitionDuration => const Duration(milliseconds: 260);
+
+  @override
+  bool get opaque => true;
+
+  @override
+  Color? get barrierColor => null;
+
+  @override
+  String? get barrierLabel => null;
+
+  @override
+  bool get maintainState => true;
+
+  @override
+  Widget buildPage(
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+  ) => child;
+
+  @override
+  Widget buildTransitions(
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+    Widget child,
+  ) {
+    final source = fromRect;
+    if (source == null || MediaQuery.disableAnimationsOf(context)) {
+      return FadeTransition(
+        opacity: CurvedAnimation(
+          parent: animation,
+          curve: AppMotion.power2Out,
+          reverseCurve: AppMotion.power2Out,
+        ),
+        child: child,
+      );
+    }
+    return _MetricFlipTransition(
+      animation: animation,
+      fromRect: source,
+      targetRect: targetRect,
+      kind: kind,
+      valueText: valueText,
+      child: child,
+    );
+  }
+}
+
+class _MetricFlipTransition extends StatelessWidget {
+  const _MetricFlipTransition({
+    required this.animation,
+    required this.fromRect,
+    required this.targetRect,
+    required this.kind,
+    required this.valueText,
+    this.fadePage = true,
+    required this.child,
+  });
+
+  final Animation<double> animation;
+  final Rect fromRect;
+  final Rect targetRect;
+  final MetricKind kind;
+  final String? valueText;
+  final bool fadePage;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: animation,
+      child: child,
+      builder: (context, child) {
+        final raw = animation.value.clamp(0.0, 1.0);
+        // GSAP power4.out for the geometry, a short delayed fade for the page.
+        final geometry = AppMotion.power4Out.transform(raw);
+        final pageFade = const Interval(
+          0.28,
+          1,
+          curve: AppMotion.power2Out,
+        ).transform(raw);
+        final flightFade =
+            1 - const Interval(0.66, 1, curve: Curves.easeOut).transform(raw);
+        final rect = Rect.lerp(fromRect, targetRect, geometry)!;
+        final radius = BorderRadius.circular(
+          14 + (AppRadius.xl - 14) * geometry,
+        );
+        return Stack(
+          fit: StackFit.expand,
+          children: [
+            if (fadePage)
+              Opacity(opacity: pageFade.clamp(0.0, 1.0), child: child)
+            else
+              child!,
+            if (flightFade > 0)
+              Positioned.fromRect(
+                rect: rect,
+                child: IgnorePointer(
+                  child: Opacity(
+                    opacity: flightFade.clamp(0.0, 1.0),
+                    child: _MetricFlightCard(
+                      kind: kind,
+                      valueText: valueText,
+                      borderRadius: radius,
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+class _MetricFlightCard extends StatelessWidget {
+  const _MetricFlightCard({
+    required this.kind,
+    required this.valueText,
+    required this.borderRadius,
+  });
+
+  final MetricKind kind;
+  final String? valueText;
+  final BorderRadius borderRadius;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    final light = Theme.of(context).brightness == Brightness.light;
+    return RepaintBoundary(
+      key: const ValueKey('metric-flight-card'),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          borderRadius: borderRadius,
+          border: Border.all(color: t.glassStroke.withValues(alpha: 0.56)),
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: light
+                ? [
+                    t.surface.withValues(alpha: 0.97),
+                    t.surface.withValues(alpha: 0.88),
+                  ]
+                : [
+                    t.surface.withValues(alpha: 0.92),
+                    t.surface.withValues(alpha: 0.76),
+                  ],
+          ),
+          boxShadow: [
+            BoxShadow(
+              color: t.shadow.withValues(alpha: light ? 0.30 : 0.40),
+              blurRadius: 18,
+              offset: const Offset(0, 8),
+            ),
+          ],
+        ),
+        child: ClipRRect(
+          borderRadius: borderRadius,
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.topLeft,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      SurfaceIcon(
+                        icon: kind.icon,
+                        size: 34,
+                        iconSize: 18,
+                        color: kind.color(t),
+                      ),
+                      const SizedBox(width: AppSpacing.sm),
+                      Text(
+                        kind.label,
+                        style: const TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: 0,
+                        ),
+                      ),
+                    ],
+                  ),
+                  if (valueText != null) ...[
+                    const SizedBox(height: 12),
+                    Text(
+                      valueText!,
+                      style: const TextStyle(
+                        fontSize: 34,
+                        height: 1.05,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 0,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 class MetricDetailScreen extends ConsumerWidget {
@@ -449,74 +747,82 @@ class _DetailLoading extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        _MetricHeroCard(
-          kind: kind,
-          day: day,
-          valueText: initialValue == null ? '—' : kind.format(initialValue!),
-          rightLabel: '正在同步',
-          busy: true,
-        ),
-        const SizedBox(height: AppSpacing.md),
-        ContentSurface(
-          padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
-                children: [
-                  LifeLoader(size: 14, strokeWidth: 2, color: t.textMuted),
-                  const SizedBox(width: AppSpacing.xs),
-                  Text(
-                    '正在读取近 7 天数据…',
-                    style: Theme.of(context).textTheme.bodySmall
-                        ?.copyWith(color: t.textMuted),
-                  ),
-                ],
-              ),
-              const SizedBox(height: AppSpacing.md),
-              const _SkeletonBar(height: 118, radius: 10),
-              const SizedBox(height: AppSpacing.sm),
-              Row(
-                children: [
-                  for (var i = 0; i < 7; i++) ...[
-                    const Expanded(child: _SkeletonBar(height: 10, radius: 5)),
-                    if (i != 6) const SizedBox(width: 6),
+    return SkeletonPulse(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _MetricHeroCard(
+            kind: kind,
+            day: day,
+            valueText: initialValue == null ? '—' : kind.format(initialValue!),
+            rightLabel: '正在同步',
+            busy: true,
+          ),
+          const SizedBox(height: AppSpacing.md),
+          ContentSurface(
+            role: ContentSurfaceRole.data,
+            padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    LifeLoader(size: 14, strokeWidth: 2, color: t.textMuted),
+                    const SizedBox(width: AppSpacing.xs),
+                    Text(
+                      '正在读取近 7 天数据…',
+                      style: Theme.of(context).textTheme.bodySmall
+                          ?.copyWith(color: t.textMuted),
+                    ),
                   ],
-                ],
-              ),
-            ],
+                ),
+                const SizedBox(height: AppSpacing.md),
+                const _SkeletonBar(height: 118, radius: 10),
+                const SizedBox(height: AppSpacing.sm),
+                Row(
+                  children: [
+                    for (var i = 0; i < 7; i++) ...[
+                      const Expanded(
+                        child: _SkeletonBar(height: 10, radius: 5),
+                      ),
+                      if (i != 6) const SizedBox(width: 6),
+                    ],
+                  ],
+                ),
+              ],
+            ),
           ),
-        ),
-        const SizedBox(height: AppSpacing.md),
-        ContentSurface(
-          padding: const EdgeInsets.fromLTRB(16, 16, 16, 18),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
-                children: [
-                  LifeLoader(size: 14, strokeWidth: 2, color: t.info),
-                  const SizedBox(width: AppSpacing.xs),
-                  Text(
-                    'AI 正在准备解析…',
-                    style: Theme.of(context).textTheme.bodySmall
-                        ?.copyWith(color: t.info, fontWeight: FontWeight.w700),
-                  ),
-                ],
-              ),
-              const SizedBox(height: AppSpacing.md),
-              const _SkeletonBar(height: 12, radius: 6),
-              const SizedBox(height: 7),
-              const _SkeletonBar(height: 12, radius: 6, widthFactor: 0.82),
-              const SizedBox(height: 7),
-              const _SkeletonBar(height: 12, radius: 6, widthFactor: 0.58),
-            ],
+          const SizedBox(height: AppSpacing.md),
+          ContentSurface(
+            role: ContentSurfaceRole.group,
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 18),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    LifeLoader(size: 14, strokeWidth: 2, color: t.info),
+                    const SizedBox(width: AppSpacing.xs),
+                    Text(
+                      'AI 正在准备解析…',
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: t.info,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: AppSpacing.md),
+                const _SkeletonBar(height: 12, radius: 6),
+                const SizedBox(height: 7),
+                const _SkeletonBar(height: 12, radius: 6, widthFactor: 0.82),
+                const SizedBox(height: 7),
+                const _SkeletonBar(height: 12, radius: 6, widthFactor: 0.58),
+              ],
+            ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }
@@ -584,17 +890,10 @@ class _SkeletonBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final t = context.tokens;
     return FractionallySizedBox(
       widthFactor: widthFactor,
       alignment: Alignment.centerLeft,
-      child: Container(
-        height: height,
-        decoration: BoxDecoration(
-          color: t.border.withValues(alpha: 0.42),
-          borderRadius: BorderRadius.circular(radius),
-        ),
-      ),
+      child: SkeletonBox(height: height, radius: radius),
     );
   }
 }
@@ -617,10 +916,9 @@ class _MetricHeroCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    return LiquidGlass(
-      strong: true,
+    return ContentSurface(
+      role: ContentSurfaceRole.hero,
       padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
-      borderRadius: BorderRadius.circular(AppRadius.xxl),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -659,6 +957,7 @@ class _MetricHeroCard extends StatelessWidget {
               height: 1.05,
               fontWeight: FontWeight.w800,
               letterSpacing: 0,
+              fontFeatures: [FontFeature.tabularFigures()],
             ),
           ),
         ],

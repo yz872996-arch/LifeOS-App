@@ -212,7 +212,7 @@ void main() {
       // 日期栏只保留在总览页。
       expect(find.text(fmtDayHeader(_today)), findsNothing);
       // 今日能量卡：消耗圆环 + 消耗 / 摄入 / 饮水三行进度。
-      expect(find.text('Today'), findsOneWidget);
+      expect(find.text('今日能量'), findsOneWidget);
       expect(find.text('运动消耗'), findsOneWidget);
       expect(find.text('摄入'), findsOneWidget);
       expect(find.text('饮水'), findsOneWidget);
@@ -255,7 +255,7 @@ void main() {
       expect(find.text('总览'), findsWidgets);
       expect(find.text('概览'), findsOneWidget);
       expect(find.text(fmtDayHeader(_today)), findsOneWidget);
-      expect(find.text('Today'), findsNothing);
+      expect(find.text('今日能量'), findsNothing);
       expect(find.text('饮食'), findsOneWidget);
       expect(find.text('账本'), findsNothing);
       expect(tester.takeException(), isNull);
@@ -501,4 +501,52 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   }
+
+  testWidgets('顶栏缩成圆形，快速连切时从当前几何继续', (tester) async {
+    var section = AppSection.overview;
+    late StateSetter updateSection;
+    await pumpAt(
+      tester,
+      StatefulBuilder(
+        builder: (context, setState) {
+          updateSection = setState;
+          return AppFrame(
+            section: section,
+            title: switch (section) {
+              AppSection.overview => '概览',
+              AppSection.totals => '总览',
+              AppSection.ledger => '记账',
+              AppSection.discover => '发现',
+              AppSection.settings => '设置',
+            },
+            actions: const [],
+            child: const SizedBox.expand(),
+          );
+        },
+      ),
+      const Size(390, 844),
+    );
+
+    double shellWidth() =>
+        tester.getSize(find.byKey(const ValueKey('app-top-bar-shell'))).width;
+
+    final fullWidth = shellWidth();
+    updateSection(() => section = AppSection.totals);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 80));
+    expect(shellWidth(), lessThan(fullWidth));
+    expect(shellWidth(), greaterThanOrEqualTo(44));
+
+    updateSection(() => section = AppSection.settings);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 80));
+    expect(shellWidth(), greaterThanOrEqualTo(44));
+    expect(tester.takeException(), isNull);
+
+    await tester.pump(const Duration(milliseconds: 160));
+    await tester.pump(const Duration(milliseconds: 320));
+    expect(find.text('设置'), findsWidgets);
+    expect(shellWidth(), closeTo(fullWidth, 0.5));
+    expect(tester.takeException(), isNull);
+  });
 }

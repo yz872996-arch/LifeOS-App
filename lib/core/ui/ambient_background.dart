@@ -81,34 +81,41 @@ class AmbientBackdrop extends ConsumerWidget {
           child: RepaintBoundary(
             child: _BackdropBlur(
               sigma: settings.blur,
-              child: ColorFiltered(
-                colorFilter: ColorFilter.matrix(
-                  light ? _lightGrade : _darkGrade,
-                ),
-                child: hasCustom
-                    ? Image.file(
-                        customFile,
-                        fit: BoxFit.cover,
-                        alignment: Alignment.center,
-                        filterQuality: FilterQuality.medium,
-                        excludeFromSemantics: true,
-                      )
-                    : hasCustomVideo
-                    ? _CustomVideoLayer(
-                        path: customVideoFile.path,
-                        speed: settings.speed,
-                        enabled:
-                            allowVideo && settings.enabled && !reducedMotion,
-                      )
-                    : _RainGardenLayer(
-                        enabled: videoEnabled,
-                        source: settings.source,
-                        speed: settings.speed,
-                      ),
-              ),
+              child: hasCustom
+                  ? Image.file(
+                      customFile,
+                      fit: BoxFit.cover,
+                      alignment: Alignment.center,
+                      filterQuality: FilterQuality.medium,
+                      excludeFromSemantics: true,
+                    )
+                  : hasCustomVideo
+                  ? _CustomVideoLayer(
+                      path: customVideoFile.path,
+                      speed: settings.speed,
+                      enabled: allowVideo && settings.enabled && !reducedMotion,
+                    )
+                  : _RainGardenLayer(
+                      enabled: videoEnabled,
+                      source: settings.source,
+                      speed: settings.speed,
+                    ),
             ),
           ),
         ),
+        // 以前用 ColorFilter.matrix 给整个背景调色：那是一趟覆盖全屏的离屏
+        // 通道，视频每解码一帧就要重跑一次，手机上等于每帧多付一次全屏合成。
+        // 换成同色系的半透明压色，观感接近，成本几乎为零。
+        if (!highContrast)
+          Positioned.fill(
+            child: IgnorePointer(
+              child: ColoredBox(
+                color: light
+                    ? const Color(0x52E6F2F7)
+                    : const Color(0x14030A11),
+              ),
+            ),
+          ),
         // 用底色直接混合代替 Opacity，避免视频每帧走 saveLayer。
         if (settings.opacity < 0.999)
           Positioned.fill(
@@ -148,10 +155,13 @@ class AmbientBackdrop extends ConsumerWidget {
         ),
         Positioned.fill(
           child: IgnorePointer(
-            child: CustomPaint(
-              painter: _AmbientFieldPainter(
-                light: light,
-                highContrast: highContrast,
+            // 颗粒层是一次性的静态绘制，隔离出来免得跟着背景一起重画。
+            child: RepaintBoundary(
+              child: CustomPaint(
+                painter: _AmbientFieldPainter(
+                  light: light,
+                  highContrast: highContrast,
+                ),
               ),
             ),
           ),
@@ -555,20 +565,13 @@ class _PhoneVideoLayerState extends State<_PhoneVideoLayer> {
           excludeFromSemantics: true,
         ),
         if (hasVideo)
-          AnimatedOpacity(
-            opacity: 1,
-            duration: MediaQuery.disableAnimationsOf(context)
-                ? Duration.zero
-                : const Duration(milliseconds: 600),
-            curve: Curves.easeOutCubic,
-            child: FittedBox(
-              fit: BoxFit.cover,
-              clipBehavior: Clip.hardEdge,
-              child: SizedBox(
-                width: size.width,
-                height: size.height,
-                child: VideoPlayer(controller),
-              ),
+          FittedBox(
+            fit: BoxFit.cover,
+            clipBehavior: Clip.hardEdge,
+            child: SizedBox(
+              width: size.width,
+              height: size.height,
+              child: VideoPlayer(controller),
             ),
           ),
       ],
@@ -763,49 +766,3 @@ bool get _isWidgetTest {
   if (kIsWeb) return false;
   return Platform.environment['FLUTTER_TEST'] == 'true';
 }
-
-const _lightGrade = <double>[
-  0.84,
-  0.08,
-  0.05,
-  0,
-  6,
-  0.04,
-  0.91,
-  0.05,
-  0,
-  10,
-  0.03,
-  0.06,
-  0.88,
-  0,
-  16,
-  0,
-  0,
-  0,
-  1,
-  0,
-];
-
-const _darkGrade = <double>[
-  1.04,
-  0,
-  0,
-  0,
-  -13,
-  0,
-  1.03,
-  0,
-  0,
-  -9,
-  0,
-  0,
-  1.06,
-  0,
-  -2,
-  0,
-  0,
-  0,
-  1,
-  0,
-];

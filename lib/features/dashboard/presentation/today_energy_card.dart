@@ -8,10 +8,10 @@ import '../../../core/ui/format.dart';
 import '../../../core/ui/liquid_glass.dart';
 import '../domain/overview.dart';
 
-/// 概览页顶部的「今日能量」大卡。
+/// 概览页顶部的「今日能量」主卡。
 ///
-/// 圆环走的是运动消耗对目标的进度；圆环中间放"摄入 vs 消耗"的比较和一句
-/// 中文建议，下面再补一条线性消耗进度条与摄入 / 饮水两行。
+/// 左侧优先回答「今天吃了多少」，右侧圆环只负责运动目标；底部三列用同一条
+/// 基线对齐运动、摄入和饮水，建议降级成卡内的一条安静注脚。
 class TodayEnergyCard extends StatelessWidget {
   const TodayEnergyCard({super.key, required this.overview, this.onEdit});
 
@@ -37,25 +37,21 @@ class TodayEnergyCard extends StatelessWidget {
     final waterPct = (waterTarget == null || waterTarget <= 0)
         ? null
         : (water / waterTarget).clamp(0.0, 1.0);
-
     final overBudget = intake > 0 && burned > 0 && intake > burned;
-    final adviceTone = overview.advice?.tone ?? 'info';
-    final dangerTone = adviceTone == 'danger';
-    final dated = overview.isToday ? '今天' : '';
-    final weekday = const [
-      '一',
-      '二',
-      '三',
-      '四',
-      '五',
-      '六',
-      '日',
-    ][overview.date.weekday - 1];
-    final dateLine =
-        '$dated${dated.isEmpty ? '' : ' · '}${overview.date.month}月${overview.date.day}日 星期$weekday';
+    final advice = overview.advice;
+    final tone = _toneColor(t, advice?.tone ?? 'info');
+    final title = overview.isToday ? '今日能量' : '当日能量';
+    final weekday = const ['一', '二', '三', '四', '五', '六', '日'][
+        overview.date.weekday - 1];
+    final dateLine = [
+      if (overview.isToday) '今天',
+      '${overview.date.month}月${overview.date.day}日',
+      '周$weekday',
+    ].join(' · ');
 
     return ContentSurface(
-      padding: const EdgeInsets.fromLTRB(16, 15, 16, 14),
+      role: ContentSurfaceRole.hero,
+      padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
       onTap: onEdit == null
           ? null
           : () {
@@ -66,24 +62,36 @@ class TodayEnergyCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              SurfaceIcon(
+                icon: Icons.bolt_rounded,
+                size: 34,
+                iconSize: 19,
+                color: t.amber,
+              ),
+              const SizedBox(width: AppSpacing.sm),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
                   children: [
                     Text(
-                      'Today',
-                      style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                      title,
+                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                        fontSize: 16,
                         fontWeight: FontWeight.w700,
-                        letterSpacing: 0,
+                        height: 1.2,
                       ),
                     ),
-                    const SizedBox(height: 2),
+                    const SizedBox(height: 1),
                     Text(
                       dateLine,
-                      style: Theme.of(context).textTheme.bodySmall
-                          ?.copyWith(color: t.textMuted),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: t.textMuted,
+                        fontSize: 11,
+                      ),
                     ),
                   ],
                 ),
@@ -101,196 +109,253 @@ class TodayEnergyCard extends StatelessWidget {
                 ),
             ],
           ),
-          const SizedBox(height: 12),
-          Center(
-            child: SizedBox(
-              width: 182,
-              height: 182,
-              child: CustomPaint(
-                painter: _BurnRingPainter(
-                  progress: burnPct,
-                  track: t.border.withValues(alpha: 0.35),
-                  color: dangerTone ? t.danger : t.amber,
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 20),
-                  child: Center(
-                    child: _RingCenter(
-                      intake: intake,
-                      burned: burned,
-                      burnTarget: burnTarget,
-                      burnPct: burnPct,
-                      overBudget: overBudget,
-                      adviceText: overview.advice?.text,
-                      adviceTone: adviceTone,
-                    ),
-                  ),
+          const SizedBox(height: AppSpacing.sm),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              Expanded(
+                child: _IntakeBlock(
+                  intake: intake,
+                  target: intakeTarget,
+                  percent: intakePct,
+                  burned: burned,
+                  overBudget: overBudget,
+                  tone: tone,
                 ),
               ),
-            ),
+              const SizedBox(width: AppSpacing.sm),
+              _BurnRing(
+                percent: burnPct,
+                burned: burned,
+                target: burnTarget,
+                color: advice?.tone == 'danger' ? t.danger : t.amber,
+              ),
+            ],
           ),
-          const SizedBox(height: 14),
-          _ProgressRow(
-            label: '运动消耗',
-            value: '${fmtNumber(burned)} / ${fmtNumber(burnTarget)} kcal',
-            percentLabel: '${(burnPct * 100).round()}%',
-            percent: burnPct,
-            color: dangerTone ? t.danger : t.amber,
+          const SizedBox(height: AppSpacing.md),
+          Container(height: 1, color: t.border.withValues(alpha: 0.36)),
+          const SizedBox(height: AppSpacing.sm),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: _MiniStat(
+                  label: '运动消耗',
+                  value: fmtNumber(burned),
+                  unit: 'kcal',
+                  percent: burnPct,
+                  color: advice?.tone == 'danger' ? t.danger : t.amber,
+                ),
+              ),
+              const SizedBox(width: AppSpacing.sm),
+              Expanded(
+                child: _MiniStat(
+                  label: '摄入',
+                  value: fmtNumber(intake),
+                  unit: intakeTarget == null
+                      ? 'kcal'
+                      : '/ ${fmtNumber(intakeTarget)}',
+                  percent: intakePct ?? 0,
+                  color: t.accent,
+                ),
+              ),
+              const SizedBox(width: AppSpacing.sm),
+              Expanded(
+                child: _MiniStat(
+                  label: '饮水',
+                  value: fmtNumber(water / 1000, fraction: 1),
+                  unit: waterTarget == null
+                      ? 'L'
+                      : '/ ${fmtNumber(waterTarget / 1000, fraction: 1)}',
+                  percent: waterPct ?? 0,
+                  color: t.info,
+                ),
+              ),
+            ],
           ),
-          const SizedBox(height: 10),
-          _ProgressRow(
-            label: '摄入',
-            value: intakeTarget == null
-                ? '${fmtNumber(intake)} / 未设置 kcal'
-                : '${fmtNumber(intake)} / ${fmtNumber(intakeTarget)} kcal',
-            percentLabel: intakePct == null
-                ? '—'
-                : '${(intakePct * 100).round()}%',
-            percent: intakePct ?? 0,
-            color: t.accent,
-          ),
-          const SizedBox(height: 10),
-          _ProgressRow(
-            label: '饮水',
-            value:
-                '${fmtNumber(water / 1000, fraction: 1)} / ${waterTarget == null ? '—' : fmtNumber(waterTarget / 1000, fraction: 1)} L',
-            percentLabel: waterPct == null
-                ? '—'
-                : '${(waterPct * 100).round()}%',
-            percent: waterPct ?? 0,
-            color: t.info,
-          ),
+          if (advice != null) ...[
+            const SizedBox(height: AppSpacing.sm),
+            _AdviceRow(text: advice.text, tone: tone),
+          ],
         ],
       ),
     );
   }
 }
 
-class _RingCenter extends StatelessWidget {
-  const _RingCenter({
+class _IntakeBlock extends StatelessWidget {
+  const _IntakeBlock({
     required this.intake,
+    required this.target,
+    required this.percent,
     required this.burned,
-    required this.burnTarget,
-    required this.burnPct,
     required this.overBudget,
-    required this.adviceText,
-    required this.adviceTone,
+    required this.tone,
   });
 
   final double intake;
+  final double? target;
+  final double? percent;
   final double burned;
-  final double burnTarget;
-  final double burnPct;
   final bool overBudget;
-  final String? adviceText;
-  final String adviceTone;
+  final Color tone;
 
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    final bigStyle = Theme.of(context).textTheme.titleLarge?.copyWith(
-      fontSize: 25,
-      fontWeight: FontWeight.w700,
-      height: 1.05,
-      letterSpacing: 0,
-    );
-    final captionStyle = Theme.of(context).textTheme.bodySmall
-        ?.copyWith(color: t.textMuted, fontSize: 11);
-    final adviceColor = _adviceColor(t, adviceTone);
-    final adviceStyle = Theme.of(context).textTheme.bodySmall?.copyWith(
-      color: adviceColor,
-      fontSize: 10.5,
-      height: 1.25,
-      fontWeight: FontWeight.w600,
-    );
-
-    if (intake > 0 && burned > 0) {
-      final sign = overBudget ? '>' : '<';
-      return Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          FittedBox(
-            fit: BoxFit.scaleDown,
-            child: Text(
-              '${fmtNumber(intake)} $sign ${fmtNumber(burned)}',
-              maxLines: 1,
-              style: bigStyle,
-            ),
-          ),
-          const SizedBox(height: 2),
-          Text('摄入 $sign 消耗', style: captionStyle),
-          const SizedBox(height: 6),
-          Text(
-            adviceText ?? (overBudget ? '摄入暂时高于运动消耗' : '摄入没有超过运动消耗'),
-            maxLines: 2,
-            textAlign: TextAlign.center,
-            overflow: TextOverflow.ellipsis,
-            style: adviceStyle,
-          ),
-        ],
-      );
-    }
-
-    if (intake > 0) {
-      return Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(fmtNumber(intake), style: bigStyle),
-          const SizedBox(height: 2),
-          Text('kcal · 摄入', style: captionStyle),
-          const SizedBox(height: 6),
-          Text(
-            adviceText ?? '还没有运动消耗记录',
-            maxLines: 2,
-            textAlign: TextAlign.center,
-            overflow: TextOverflow.ellipsis,
-            style: adviceStyle,
-          ),
-        ],
-      );
-    }
-
     return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
-        Text(fmtNumber(burned), style: bigStyle),
-        const SizedBox(height: 2),
-        Text('kcal · 运动消耗', style: captionStyle),
-        const SizedBox(height: 6),
         Text(
-          adviceText ??
-              '目标 ${fmtNumber(burnTarget)} kcal · ${(burnPct * 100).round()}%',
-          maxLines: 2,
-          textAlign: TextAlign.center,
-          overflow: TextOverflow.ellipsis,
-          style: adviceText == null ? captionStyle : adviceStyle,
+          '今日摄入',
+          style: Theme.of(context).textTheme.bodySmall?.copyWith(
+            color: t.textMuted,
+            fontSize: 11.5,
+            fontWeight: FontWeight.w600,
+          ),
         ),
+        const SizedBox(height: 3),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.baseline,
+          textBaseline: TextBaseline.alphabetic,
+          children: [
+            Flexible(
+              child: Text(
+                fmtNumber(intake),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: 32,
+                  height: 1,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: 0,
+                  fontFeatures: [FontFeature.tabularFigures()],
+                ),
+              ),
+            ),
+            const SizedBox(width: 4),
+            Text(
+              'kcal',
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                color: t.textMuted,
+                fontSize: 10.5,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 5),
+        Text(
+          target == null
+              ? '还没有设置每日目标'
+              : '目标 ${fmtNumber(target!)} · ${((percent ?? 0) * 100).round()}%',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: Theme.of(context).textTheme.bodySmall?.copyWith(
+            color: t.textMuted,
+            fontSize: 10.5,
+          ),
+        ),
+        if (intake > 0 && burned > 0) ...[
+          const SizedBox(height: 7),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            decoration: BoxDecoration(
+              color: tone.withValues(alpha: 0.10),
+              borderRadius: BorderRadius.circular(AppRadius.pill),
+              border: Border.all(color: tone.withValues(alpha: 0.18)),
+            ),
+            child: Text(
+              '${fmtNumber(intake)} ${overBudget ? '>' : '<'} ${fmtNumber(burned)}',
+              maxLines: 1,
+              style: TextStyle(
+                color: tone,
+                fontSize: 11,
+                fontWeight: FontWeight.w700,
+                height: 1.2,
+                letterSpacing: 0,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
+          ),
+        ],
       ],
     );
   }
 }
 
-Color _adviceColor(AppTokens tokens, String tone) {
-  return switch (tone) {
-    'danger' => tokens.danger,
-    'warn' => tokens.amber,
-    'good' => tokens.info,
-    _ => tokens.textMuted,
-  };
+class _BurnRing extends StatelessWidget {
+  const _BurnRing({
+    required this.percent,
+    required this.burned,
+    required this.target,
+    required this.color,
+  });
+
+  final double percent;
+  final double burned;
+  final double target;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    return SizedBox.square(
+      dimension: 108,
+      child: CustomPaint(
+        painter: _RingPainter(
+          progress: percent,
+          track: t.border.withValues(alpha: 0.32),
+          color: color,
+        ),
+        child: Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                '${(percent * 100).round()}%',
+                style: const TextStyle(
+                  fontSize: 21,
+                  height: 1,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: 0,
+                  fontFeatures: [FontFeature.tabularFigures()],
+                ),
+              ),
+              const SizedBox(height: 3),
+              Text(
+                '运动目标',
+                style: TextStyle(color: t.textMuted, fontSize: 9.5),
+              ),
+              const SizedBox(height: 1),
+              Text(
+                '${fmtNumber(burned)}/${fmtNumber(target)}',
+                style: TextStyle(
+                  color: t.textMuted,
+                  fontSize: 9,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }
 
-class _ProgressRow extends StatelessWidget {
-  const _ProgressRow({
+class _MiniStat extends StatelessWidget {
+  const _MiniStat({
     required this.label,
     required this.value,
-    required this.percentLabel,
+    required this.unit,
     required this.percent,
     required this.color,
   });
 
   final String label;
   final String value;
-  final String percentLabel;
+  final String unit;
   final double percent;
   final Color color;
 
@@ -298,48 +363,56 @@ class _ProgressRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = context.tokens;
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
       children: [
+        Text(
+          label,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            color: t.textMuted,
+            fontSize: 10.5,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+        const SizedBox(height: 2),
         Row(
+          crossAxisAlignment: CrossAxisAlignment.baseline,
+          textBaseline: TextBaseline.alphabetic,
           children: [
-            Text(
-              label,
-              style: Theme.of(context).textTheme.bodyMedium
-                  ?.copyWith(fontWeight: FontWeight.w600, fontSize: 12.5),
-            ),
-            const SizedBox(width: 8),
-            Expanded(
+            Flexible(
               child: Text(
                 value,
-                textAlign: TextAlign.right,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: Theme.of(context).textTheme.bodySmall
-                    ?.copyWith(color: t.textMuted, fontSize: 11.5),
+                style: const TextStyle(
+                  fontSize: 14,
+                  height: 1.1,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 0,
+                  fontFeatures: [FontFeature.tabularFigures()],
+                ),
               ),
             ),
-            const SizedBox(width: 8),
-            SizedBox(
-              width: 38,
+            const SizedBox(width: 2),
+            Flexible(
               child: Text(
-                percentLabel,
-                textAlign: TextAlign.right,
-                style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                  color: t.textMuted,
-                  fontSize: 11.5,
-                  fontWeight: FontWeight.w600,
-                ),
+                unit,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(color: t.textMuted, fontSize: 9.5),
               ),
             ),
           ],
         ),
         const SizedBox(height: 5),
         ClipRRect(
-          borderRadius: const BorderRadius.all(Radius.circular(3)),
+          borderRadius: BorderRadius.circular(2),
           child: LinearProgressIndicator(
             value: percent.clamp(0.0, 1.0),
-            minHeight: 5,
-            backgroundColor: t.border.withValues(alpha: 0.28),
+            minHeight: 3.5,
+            backgroundColor: t.border.withValues(alpha: 0.26),
             valueColor: AlwaysStoppedAnimation<Color>(color),
           ),
         ),
@@ -348,8 +421,52 @@ class _ProgressRow extends StatelessWidget {
   }
 }
 
-class _BurnRingPainter extends CustomPainter {
-  const _BurnRingPainter({
+class _AdviceRow extends StatelessWidget {
+  const _AdviceRow({required this.text, required this.tone});
+
+  final String text;
+  final Color tone;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      decoration: BoxDecoration(
+        color: tone.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(AppRadius.sm),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(Icons.auto_awesome_rounded, size: 14, color: tone),
+          const SizedBox(width: 7),
+          Expanded(
+            child: Text(
+              text,
+              style: TextStyle(
+                color: t.textMuted,
+                fontSize: 11,
+                height: 1.4,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+Color _toneColor(AppTokens t, String tone) => switch (tone) {
+  'danger' => t.danger,
+  'warn' => t.amber,
+  'good' => t.info,
+  _ => t.accent,
+};
+
+class _RingPainter extends CustomPainter {
+  const _RingPainter({
     required this.progress,
     required this.track,
     required this.color,
@@ -363,23 +480,25 @@ class _BurnRingPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final center = size.center(Offset.zero);
     final radius = math.min(size.width, size.height) / 2 - 5;
-    final stroke = 9.0;
-    final trackPaint = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = stroke
-      ..color = track;
-    canvas.drawCircle(center, radius, trackPaint);
-
+    const stroke = 8.0;
+    canvas.drawCircle(
+      center,
+      radius,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = stroke
+        ..color = track,
+    );
     if (progress <= 0) return;
     final rect = Rect.fromCircle(center: center, radius: radius);
-    final arcPaint = Paint()
+    final arc = Paint()
       ..style = PaintingStyle.stroke
       ..strokeWidth = stroke
       ..strokeCap = StrokeCap.round
       ..shader = SweepGradient(
         startAngle: 0,
         endAngle: math.pi * 2,
-        colors: [color.withValues(alpha: 0.55), color],
+        colors: [color.withValues(alpha: 0.45), color],
         transform: const GradientRotation(-math.pi / 2),
       ).createShader(rect);
     canvas.drawArc(
@@ -387,11 +506,11 @@ class _BurnRingPainter extends CustomPainter {
       -math.pi / 2,
       math.pi * 2 * progress.clamp(0.0, 1.0),
       false,
-      arcPaint,
+      arc,
     );
   }
 
   @override
-  bool shouldRepaint(_BurnRingPainter old) =>
+  bool shouldRepaint(_RingPainter old) =>
       old.progress != progress || old.color != color || old.track != track;
 }

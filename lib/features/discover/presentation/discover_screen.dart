@@ -228,6 +228,7 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> {
                         )
                       else
                         ContentSurface(
+                          role: ContentSurfaceRole.data,
                           padding: const EdgeInsets.symmetric(horizontal: 14),
                           child: Column(
                             children: [
@@ -251,6 +252,7 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> {
                       ),
                       const SizedBox(height: AppSpacing.xs),
                       ContentSurface(
+                        role: ContentSurfaceRole.group,
                         padding: const EdgeInsets.symmetric(horizontal: 14),
                         child: Column(
                           children: [
@@ -294,6 +296,7 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> {
                       )
                     else
                       ContentSurface(
+                        role: ContentSurfaceRole.group,
                         padding: const EdgeInsets.symmetric(horizontal: 14),
                         child: Column(
                           children: [
@@ -370,6 +373,7 @@ class _MetricPill extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = context.tokens;
     return ContentSurface(
+      role: ContentSurfaceRole.data,
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       child: Row(
         children: [
@@ -419,6 +423,7 @@ class _SearchSurface extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = context.tokens;
     return ContentSurface(
+      role: ContentSurfaceRole.group,
       padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
       child: Row(
         children: [
@@ -733,6 +738,7 @@ class _InlineEmpty extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = context.tokens;
     return ContentSurface(
+      role: ContentSurfaceRole.notice,
       padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 24),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.center,
@@ -759,6 +765,7 @@ class _LoadingRows extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return const ContentSurface(
+      role: ContentSurfaceRole.notice,
       padding: EdgeInsets.symmetric(horizontal: 16, vertical: 20),
       child: Column(
         children: [
@@ -781,6 +788,7 @@ class _ErrorRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = context.tokens;
     return ContentSurface(
+      role: ContentSurfaceRole.notice,
       padding: const EdgeInsets.fromLTRB(14, 10, 8, 10),
       child: Row(
         children: [

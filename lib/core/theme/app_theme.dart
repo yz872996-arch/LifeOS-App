@@ -209,24 +209,40 @@ class AppMotion {
   static const quick = Duration(milliseconds: 150);
   static const standard = Duration(milliseconds: 280);
   static const reveal = Duration(milliseconds: 520);
+  static const route = Duration(milliseconds: 340);
 
   /// GSAP `expo.out`: a fast start that settles without a visible bounce.
   static const page = Duration(milliseconds: 480);
 
-  /// Branch switch: an exit beat followed by a springy arrival.
-  static const section = Duration(milliseconds: 420);
+  /// Branch switch: a short exit beat followed by a light arrival.
+  static const section = Duration(milliseconds: 300);
+
+  /// Top-bar geometry: collapse, hold while the page changes, then expand.
+  static const headerCollapse = Duration(milliseconds: 165);
+  static const headerHold = Duration(milliseconds: 150);
+  static const headerExpand = Duration(milliseconds: 280);
+  static const loadingPulse = Duration(milliseconds: 1600);
+
+  /// GSAP `power1.out`: quick, gentle settle.
+  static const power1Out = Cubic(0.25, 0.46, 0.45, 0.94);
 
   /// GSAP `power2.out`: used for short scroll and layout reveals.
-  static const power2Out = Cubic(0.25, 0.46, 0.45, 0.94);
+  static const power2Out = Cubic(0.215, 0.61, 0.355, 1);
 
   /// GSAP `power3.out`: used when an element should look decisive, not snappy.
-  static const power3Out = Cubic(0.215, 0.61, 0.355, 1);
+  static const power3Out = Cubic(0.165, 0.84, 0.44, 1);
+
+  /// GSAP `power4.out`: long tail without overshoot.
+  static const power4Out = Cubic(0.23, 1, 0.32, 1);
 
   /// GSAP `expo.out`: long, soft landing for page-level motion.
   static const expoOut = Cubic(0.19, 1, 0.22, 1);
 
   /// GSAP `back.out(1.7)`: reserved for press feedback and small emphasis.
   static const backOut = Cubic(0.34, 1.56, 0.64, 1);
+
+  /// GSAP `back.out(1.2)`: a hint of elasticity for morphing geometry.
+  static const backOutSoft = Cubic(0.34, 1.22, 0.64, 1);
 
   /// GSAP `sine.inOut`: the breathing rhythm for buffering states.
   static const sineInOut = Cubic(0.37, 0, 0.63, 1);
@@ -235,6 +251,7 @@ class AppMotion {
   static const bufferLoop = Duration(milliseconds: 1600);
   static const spring = Cubic(0.16, 1.16, 0.32, 1);
   static const smooth = power3Out;
+  static const emphasized = Cubic(0.2, 0, 0, 1);
 }
 
 class AppBreakpoints {
@@ -563,9 +580,21 @@ class _LifeOsPageTransitionBuilder extends PageTransitionsBuilder {
     Widget child,
   ) {
     if (MediaQuery.disableAnimationsOf(context)) return child;
-    // Page-level transforms isolate BackdropFilter layers on some platforms,
-    // which makes the glass sample an empty backdrop for a frame.
-    return child;
+    final enter = CurvedAnimation(
+      parent: animation,
+      curve: AppMotion.power3Out,
+      reverseCurve: AppMotion.power2Out,
+    );
+    return FadeTransition(
+      opacity: enter,
+      child: SlideTransition(
+        position: Tween<Offset>(
+          begin: const Offset(0, 0.012),
+          end: Offset.zero,
+        ).animate(enter),
+        child: child,
+      ),
+    );
   }
 }
 

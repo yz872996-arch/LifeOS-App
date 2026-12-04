@@ -264,12 +264,12 @@ class _PageRevealState extends State<PageReveal>
   }
 }
 
-/// Switches shell branches with a directional cross-slide.
+/// Switches shell branches with a light fade-through.
 ///
 /// Every branch stays mounted, so scroll offsets and form state survive a tab
-/// change. The branch being left slides out against the travel direction and
-/// dissolves; once it clears, the new branch sweeps in from the other side and
-/// settles with a soft scale. Only the new branch accepts input and semantics.
+/// change. The outgoing branch leaves quickly, then the incoming branch enters
+/// with a short directional offset. Full-page scale and decorative sweeps are
+/// intentionally absent so the video backdrop and glass layers stay cheap.
 class SectionPager extends StatefulWidget {
   const SectionPager({super.key, required this.index, required this.children});
 
@@ -331,9 +331,7 @@ class _SectionPagerState extends State<SectionPager>
 
   @override
   Widget build(BuildContext context) {
-    final reduced = MediaQuery.disableAnimationsOf(context);
     final previous = _previous;
-    final accent = context.tokens.accent;
     return ClipRect(
       child: Stack(
         fit: StackFit.expand,
@@ -364,23 +362,6 @@ class _SectionPagerState extends State<SectionPager>
                               child: widget.children[i],
                             )
                           : widget.children[i],
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          if (previous != null && !reduced)
-            Positioned.fill(
-              child: IgnorePointer(
-                child: AnimatedBuilder(
-                  animation: _controller,
-                  builder: (context, _) => CustomPaint(
-                    painter: _PageSweepPainter(
-                      progress: Curves.easeInOutSine.transform(
-                        _controller.value,
-                      ),
-                      color: accent,
-                      direction: _direction,
                     ),
                   ),
                 ),
@@ -417,90 +398,40 @@ class _SectionPageMotion extends StatelessWidget {
         if (progress >= 1) return child!;
         final travel = incoming
             ? const Interval(
-                0.3,
+                0.18,
                 1,
-                curve: AppMotion.expoOut,
+                curve: AppMotion.power3Out,
               ).transform(progress)
             : const Interval(
                 0,
-                0.48,
+                0.34,
                 curve: Curves.easeInCubic,
               ).transform(progress);
         final fade = incoming
             ? const Interval(
-                0.3,
-                0.72,
+                0.18,
+                0.82,
                 curve: Curves.easeOut,
               ).transform(progress)
             : 1 -
                   const Interval(
                     0,
-                    0.44,
+                    0.34,
                     curve: Curves.easeIn,
                   ).transform(progress);
         final dx = incoming
-            ? 0.34 * direction * (1 - travel)
-            : -0.3 * direction * travel;
-        final dy = incoming ? 0.018 * (1 - travel) : 0.0;
-        final scale = incoming
-            ? lerpDouble(0.955, 1, travel)!
-            : lerpDouble(1, 0.965, travel)!;
+            ? 0.045 * direction * (1 - travel)
+            : -0.012 * direction * travel;
+        final dy = incoming ? 0.004 * (1 - travel) : 0.0;
         return Opacity(
           opacity: fade.clamp(0.0, 1.0),
           child: FractionalTranslation(
             translation: Offset(dx, dy),
-            child: Transform.scale(scale: scale, child: child),
+            child: child,
           ),
         );
       },
     );
-  }
-}
-
-class _PageSweepPainter extends CustomPainter {
-  const _PageSweepPainter({
-    required this.progress,
-    required this.color,
-    required this.direction,
-  });
-
-  final double progress;
-  final Color color;
-  final double direction;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final band = size.width * 0.3;
-    final travel = size.width + band;
-    final x = direction > 0
-        ? -band + travel * progress
-        : size.width - travel * progress;
-    final rect = Rect.fromLTWH(x, -size.height * 0.2, band, size.height * 1.4);
-    final paint = Paint()
-      ..shader = LinearGradient(
-        begin: Alignment.centerLeft,
-        end: Alignment.centerRight,
-        colors: [
-          Colors.transparent,
-          color.withValues(alpha: 0.055),
-          Colors.white.withValues(alpha: 0.055),
-          Colors.transparent,
-        ],
-        stops: const [0, 0.36, 0.58, 1],
-      ).createShader(rect);
-    canvas.save();
-    canvas.translate(size.width / 2, size.height / 2);
-    canvas.rotate(-0.12 * direction);
-    canvas.translate(-size.width / 2, -size.height / 2);
-    canvas.drawRect(rect, paint);
-    canvas.restore();
-  }
-
-  @override
-  bool shouldRepaint(covariant _PageSweepPainter oldDelegate) {
-    return oldDelegate.progress != progress ||
-        oldDelegate.color != color ||
-        oldDelegate.direction != direction;
   }
 }
 

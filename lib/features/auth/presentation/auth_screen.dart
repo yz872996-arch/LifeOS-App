@@ -61,34 +61,10 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
   }
 
   Future<void> _editServer() async {
-    final controller = TextEditingController(text: _server.text);
     final value = await showDialog<String>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('服务器地址'),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          autocorrect: false,
-          keyboardType: TextInputType.url,
-          decoration: const InputDecoration(
-            hintText: '192.168.1.10:8000',
-            helperText: '同一家庭的所有设备都连接这个地址',
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(controller.text),
-            child: const Text('保存'),
-          ),
-        ],
-      ),
+      builder: (context) => _ServerAddressDialog(initial: _server.text),
     );
-    controller.dispose();
     if (value == null || !mounted) return;
     final normalized = ApiClient.normalizeBaseUrl(value);
     if (normalized.isEmpty) return;
@@ -288,7 +264,8 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                         const SizedBox(height: AppSpacing.md),
                         _AuthBanner(
                           icon: Icons.wifi_tethering_error_rounded,
-                          text: '当前为明文局域网连接，密码和会话可能被同一 '
+                          text:
+                              '当前为明文局域网连接，密码和会话可能被同一 '
                               'Wi-Fi 下其他设备截获。建议改用 HTTPS 地址。',
                           color: t.amber,
                         ),
@@ -303,6 +280,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                         const SizedBox(height: AppSpacing.md),
                       ],
                       ContentSurface(
+                        role: ContentSurfaceRole.hero,
                         padding: const EdgeInsets.fromLTRB(16, 16, 16, 18),
                         child: Form(
                           key: _formKey,
@@ -611,6 +589,60 @@ class _AuthBanner extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// The dialog owns its controller so the route's exit animation can finish
+/// before the text field is torn down.
+class _ServerAddressDialog extends StatefulWidget {
+  const _ServerAddressDialog({required this.initial});
+
+  final String initial;
+
+  @override
+  State<_ServerAddressDialog> createState() => _ServerAddressDialogState();
+}
+
+class _ServerAddressDialogState extends State<_ServerAddressDialog> {
+  late final TextEditingController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = TextEditingController(text: widget.initial);
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('服务器地址'),
+      content: TextField(
+        controller: _controller,
+        autofocus: true,
+        autocorrect: false,
+        keyboardType: TextInputType.url,
+        decoration: const InputDecoration(
+          hintText: '192.168.1.10:8000',
+          helperText: '同一家庭的所有设备都连接这个地址',
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('取消'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.of(context).pop(_controller.text),
+          child: const Text('保存'),
+        ),
+      ],
     );
   }
 }

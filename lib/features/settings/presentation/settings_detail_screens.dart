@@ -45,6 +45,7 @@ class ThemeSettingsScreen extends ConsumerWidget {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     ContentSurface(
+                      role: ContentSurfaceRole.group,
                       padding: const EdgeInsets.all(AppSpacing.md),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -82,6 +83,7 @@ class ThemeSettingsScreen extends ConsumerWidget {
                     ),
                     const SizedBox(height: AppSpacing.md),
                     ContentSurface(
+                      role: ContentSurfaceRole.group,
                       padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -154,6 +156,7 @@ class GoalsSettingsScreen extends StatelessWidget {
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 720),
                 child: ContentSurface(
+                  role: ContentSurfaceRole.group,
                   padding: EdgeInsets.zero,
                   child: const GoalsSettings(),
                 ),
@@ -204,6 +207,7 @@ class PrivacySettingsScreen extends ConsumerWidget {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     ContentSurface(
+                      role: ContentSurfaceRole.group,
                       padding: const EdgeInsets.fromLTRB(16, 14, 16, 6),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -258,6 +262,7 @@ class PrivacySettingsScreen extends ConsumerWidget {
                     ),
                     const SizedBox(height: AppSpacing.md),
                     ContentSurface(
+                      role: ContentSurfaceRole.notice,
                       padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
                       child: Row(
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -299,6 +304,7 @@ class PrivacySettingsScreen extends ConsumerWidget {
                     ),
                     const SizedBox(height: AppSpacing.md),
                     ContentSurface(
+                      role: ContentSurfaceRole.group,
                       padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -331,6 +337,7 @@ class PrivacySettingsScreen extends ConsumerWidget {
                     ),
                     const SizedBox(height: AppSpacing.md),
                     ContentSurface(
+                      role: ContentSurfaceRole.data,
                       padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -377,9 +384,7 @@ class PrivacySettingsScreen extends ConsumerWidget {
     await clearAccountLocalData(scope);
     ref.invalidate(phoneHealthProvider);
     ref.invalidate(overviewProvider);
-    messenger?.showSnackBar(
-      const SnackBar(content: Text('本机健康缓存与同步指纹已清除')),
-    );
+    messenger?.showSnackBar(const SnackBar(content: Text('本机健康缓存与同步指纹已清除')));
   }
 }
 

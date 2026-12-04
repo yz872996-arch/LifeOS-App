@@ -207,6 +207,7 @@ class _LedgerBody extends StatelessWidget {
               ),
               const SizedBox(height: AppSpacing.sm),
               ContentSurface(
+                role: ContentSurfaceRole.group,
                 padding: EdgeInsets.zero,
                 child: expenses.isEmpty
                     ? Padding(
@@ -271,8 +272,8 @@ class _LedgerHero extends StatelessWidget {
     final unpaidTotal = overview.expenses
         .where((item) => !item.paid)
         .fold<double>(0, (sum, item) => sum + item.amount);
-    return LiquidGlass(
-      strong: true,
+    return ContentSurface(
+      role: ContentSurfaceRole.hero,
       padding: const EdgeInsets.fromLTRB(18, 15, 18, 15),
       borderRadius: BorderRadius.circular(AppRadius.xxl),
       child: Column(
@@ -409,6 +410,7 @@ class _CategoryStrip extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = context.tokens;
     return ContentSurface(
+      role: ContentSurfaceRole.data,
       padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,

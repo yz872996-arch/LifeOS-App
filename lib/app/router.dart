@@ -1,3 +1,4 @@
+import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoPage;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -68,16 +69,21 @@ final routerProvider = Provider<GoRouter>((ref) {
             ],
           ),
           StatefulShellBranch(
+            // 预加载让五个分支在壳层首次出现时就完成 build，切页时只付
+            // 一次布局与绘制，不会在动画中间停下来建一棵新树。
+            preload: true,
             routes: [
               GoRoute(path: '/totals', builder: (_, _) => const TotalsScreen()),
             ],
           ),
           StatefulShellBranch(
+            preload: true,
             routes: [
               GoRoute(path: '/ledger', builder: (_, _) => const LedgerScreen()),
             ],
           ),
           StatefulShellBranch(
+            preload: true,
             routes: [
               GoRoute(
                 path: '/discover',
@@ -86,6 +92,7 @@ final routerProvider = Provider<GoRouter>((ref) {
             ],
           ),
           StatefulShellBranch(
+            preload: true,
             routes: [
               GoRoute(
                 path: '/settings',
@@ -98,54 +105,44 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/settings/sources',
         parentNavigatorKey: _rootNavigatorKey,
-        pageBuilder: (_, state) =>
-            NoTransitionPage(key: state.pageKey, child: const SourcesScreen()),
+        pageBuilder: (context, state) =>
+            _settingsPage(context, state, const SourcesScreen()),
       ),
       GoRoute(
         path: '/settings/updates',
         parentNavigatorKey: _rootNavigatorKey,
-        pageBuilder: (_, state) =>
-            NoTransitionPage(key: state.pageKey, child: const UpdatesScreen()),
+        pageBuilder: (context, state) =>
+            _settingsPage(context, state, const UpdatesScreen()),
       ),
       GoRoute(
         path: '/settings/user',
         parentNavigatorKey: _rootNavigatorKey,
-        pageBuilder: (_, state) => NoTransitionPage(
-          key: state.pageKey,
-          child: const UserSettingsScreen(),
-        ),
+        pageBuilder: (context, state) =>
+            _settingsPage(context, state, const UserSettingsScreen()),
       ),
       GoRoute(
         path: '/settings/appearance',
         parentNavigatorKey: _rootNavigatorKey,
-        pageBuilder: (_, state) => NoTransitionPage(
-          key: state.pageKey,
-          child: const AppearanceScreen(),
-        ),
+        pageBuilder: (context, state) =>
+            _settingsPage(context, state, const AppearanceScreen()),
       ),
       GoRoute(
         path: '/settings/theme',
         parentNavigatorKey: _rootNavigatorKey,
-        pageBuilder: (_, state) => NoTransitionPage(
-          key: state.pageKey,
-          child: const ThemeSettingsScreen(),
-        ),
+        pageBuilder: (context, state) =>
+            _settingsPage(context, state, const ThemeSettingsScreen()),
       ),
       GoRoute(
         path: '/settings/goals',
         parentNavigatorKey: _rootNavigatorKey,
-        pageBuilder: (_, state) => NoTransitionPage(
-          key: state.pageKey,
-          child: const GoalsSettingsScreen(),
-        ),
+        pageBuilder: (context, state) =>
+            _settingsPage(context, state, const GoalsSettingsScreen()),
       ),
       GoRoute(
         path: '/settings/privacy',
         parentNavigatorKey: _rootNavigatorKey,
-        pageBuilder: (_, state) => NoTransitionPage(
-          key: state.pageKey,
-          child: const PrivacySettingsScreen(),
-        ),
+        pageBuilder: (context, state) =>
+            _settingsPage(context, state, const PrivacySettingsScreen()),
       ),
     ],
   );
@@ -156,6 +153,17 @@ final routerProvider = Provider<GoRouter>((ref) {
   });
   return router;
 });
+
+Page<void> _settingsPage(
+  BuildContext context,
+  GoRouterState state,
+  Widget child,
+) {
+  if (Theme.of(context).platform == TargetPlatform.iOS) {
+    return CupertinoPage<void>(key: state.pageKey, child: child);
+  }
+  return MaterialPage<void>(key: state.pageKey, child: child);
+}
 
 class _MainShell extends ConsumerWidget {
   const _MainShell({required this.navigationShell});

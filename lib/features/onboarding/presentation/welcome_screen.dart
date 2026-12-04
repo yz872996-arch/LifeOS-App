@@ -109,6 +109,7 @@ class _Detecting extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = context.tokens;
     return ContentSurface(
+      role: ContentSurfaceRole.group,
       padding: const EdgeInsets.all(18),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -164,6 +165,7 @@ class _ProbeError extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = context.tokens;
     return ContentSurface(
+      role: ContentSurfaceRole.notice,
       padding: const EdgeInsets.all(16),
       child: Row(
         children: [
@@ -205,6 +207,7 @@ class _Summary extends StatelessWidget {
     };
 
     return ContentSurface(
+      role: ContentSurfaceRole.hero,
       padding: const EdgeInsets.all(18),
       highlight: true,
       child: Column(

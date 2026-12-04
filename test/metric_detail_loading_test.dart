@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lifeos_app/core/theme/app_theme.dart';
@@ -101,5 +102,55 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 50));
     expect(calls, 2);
+  });
+
+  testWidgets('iOS 详情同时保留卡片飞行和右滑返回', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    final request = MetricRequest(MetricKind.steps, _today);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          metricSeriesProvider(request).overrideWith((ref) async => _week()),
+          metricInsightProvider(request).overrideWith((ref) async => null),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.light(),
+          home: Builder(
+            builder: (context) => Scaffold(
+              body: Center(
+                child: TextButton(
+                  onPressed: () => openMetricDetail(
+                    context,
+                    MetricKind.steps,
+                    day: _today,
+                    initialValue: 4321,
+                    fromRect: const Rect.fromLTWH(20, 240, 350, 180),
+                  ),
+                  child: const Text('打开详情'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('打开详情'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 120));
+    expect(find.byKey(const ValueKey('metric-flight-card')), findsOneWidget);
+
+    await tester.pump(const Duration(milliseconds: 520));
+    final detail = find.byType(MetricDetailScreen);
+    expect(detail, findsOneWidget);
+    final route = ModalRoute.of(tester.element(detail))!;
+    expect(route is PageRoute<void>, isTrue);
+    expect((route as PageRoute<void>).popGestureEnabled, isTrue);
+    expect(tester.takeException(), isNull);
   });
 }

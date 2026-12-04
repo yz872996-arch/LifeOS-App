@@ -672,11 +672,12 @@ class MetricGrid extends StatelessWidget {
         value: _metricValue(overview, 'steps'),
         format: (value) => fmtNumber(value),
         series: [for (final day in trends) _metricValue(day, 'steps')],
-        onTap: () => openMetricDetail(
+        onTap: (fromRect) => openMetricDetail(
           context,
           MetricKind.steps,
           day: overview.date,
           initialValue: _metricValue(overview, 'steps'),
+          fromRect: fromRect,
         ),
         onLongPress: longPressFor('steps'),
       ),
@@ -689,11 +690,12 @@ class MetricGrid extends StatelessWidget {
         value: overview.energy.burned,
         format: fmtKcal,
         series: [for (final day in trends) day.energy.burned],
-        onTap: () => openMetricDetail(
+        onTap: (fromRect) => openMetricDetail(
           context,
           MetricKind.burned,
           day: overview.date,
           initialValue: overview.energy.burned,
+          fromRect: fromRect,
         ),
         onLongPress: longPressFor('burned'),
       ),
@@ -706,11 +708,12 @@ class MetricGrid extends StatelessWidget {
         value: overview.energy.intake,
         format: fmtKcal,
         series: [for (final day in trends) day.energy.intake],
-        onTap: () => openMetricDetail(
+        onTap: (fromRect) => openMetricDetail(
           context,
           MetricKind.intake,
           day: overview.date,
           initialValue: overview.energy.intake,
+          fromRect: fromRect,
         ),
         onLongPress: longPressFor('intake'),
       ),
@@ -723,11 +726,12 @@ class MetricGrid extends StatelessWidget {
         value: overview.waterMl.toDouble(),
         format: (value) => fmtNumber(value / 1000, fraction: 1),
         series: [for (final day in trends) day.waterMl.toDouble()],
-        onTap: () => openMetricDetail(
+        onTap: (fromRect) => openMetricDetail(
           context,
           MetricKind.water,
           day: overview.date,
           initialValue: overview.waterMl.toDouble(),
+          fromRect: fromRect,
         ),
         onLongPress: longPressFor('water'),
       ),
@@ -743,12 +747,13 @@ class MetricGrid extends StatelessWidget {
           for (final day in trends)
             day.sleep.hours ?? _metricValue(day, 'sleep_hours'),
         ],
-        onTap: () => openMetricDetail(
+        onTap: (fromRect) => openMetricDetail(
           context,
           MetricKind.sleep,
           day: overview.date,
           initialValue:
               overview.sleep.hours ?? _metricValue(overview, 'sleep_hours'),
+          fromRect: fromRect,
         ),
         onLongPress: longPressFor('sleep'),
       ),
@@ -768,13 +773,14 @@ class MetricGrid extends StatelessWidget {
             : overview.vitals.resting == null
             ? '今日暂无静息心率'
             : _vitalCaption(overview.vitals.resting!),
-        onTap: () => openMetricDetail(
+        onTap: (fromRect) => openMetricDetail(
           context,
           MetricKind.restingHr,
           day: overview.date,
           initialValue:
               _metricValue(overview, 'resting_hr') ??
               overview.vitals.resting?.value,
+          fromRect: fromRect,
         ),
         onLongPress: longPressFor('resting_hr'),
       ),
@@ -787,11 +793,12 @@ class MetricGrid extends StatelessWidget {
         value: _metricValue(overview, 'hrv'),
         format: (value) => fmtNumber(value),
         series: [for (final day in trends) _metricValue(day, 'hrv')],
-        onTap: () => openMetricDetail(
+        onTap: (fromRect) => openMetricDetail(
           context,
           MetricKind.hrv,
           day: overview.date,
           initialValue: _metricValue(overview, 'hrv'),
+          fromRect: fromRect,
         ),
         onLongPress: longPressFor('hrv'),
       ),
@@ -804,11 +811,12 @@ class MetricGrid extends StatelessWidget {
         value: _metricValue(overview, 'weight_kg'),
         format: (value) => fmtNumber(value, fraction: 1),
         series: [for (final day in trends) _metricValue(day, 'weight_kg')],
-        onTap: () => openMetricDetail(
+        onTap: (fromRect) => openMetricDetail(
           context,
           MetricKind.weight,
           day: overview.date,
           initialValue: _metricValue(overview, 'weight_kg'),
+          fromRect: fromRect,
         ),
         onLongPress: longPressFor('weight'),
       ),
@@ -958,7 +966,7 @@ class _GridMetric {
 
   /// 没有趋势线时，卡片底部显示的一句话（例如"更新于 20:11"）。
   final String? caption;
-  final VoidCallback? onTap;
+  final ValueChanged<Rect?>? onTap;
   final VoidCallback? onLongPress;
 }
 
@@ -967,102 +975,113 @@ class _MetricCard extends StatelessWidget {
 
   final _GridMetric metric;
 
+  Rect? _globalRect(BuildContext context) {
+    final box = context.findRenderObject();
+    if (box is! RenderBox || !box.hasSize) return null;
+    return box.localToGlobal(Offset.zero) & box.size;
+  }
+
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
     final hasTrend = metric.series.whereType<double>().length >= 2;
-    return ContentSurface(
-      padding: const EdgeInsets.fromLTRB(12, 11, 12, 10),
-      onTap: metric.onTap,
-      onLongPress: metric.onLongPress,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              SurfaceIcon(
-                icon: metric.icon,
-                size: 26,
-                iconSize: 14,
-                color: metric.color,
-              ),
-              const SizedBox(width: 7),
-              Expanded(
-                child: Text(
-                  metric.label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: t.textMuted,
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w600,
-                  ),
+    final onTap = metric.onTap;
+    return Builder(
+      builder: (cardContext) => ContentSurface(
+        role: ContentSurfaceRole.data,
+        padding: const EdgeInsets.fromLTRB(13, 11, 13, 10),
+        onTap: onTap == null ? null : () => onTap(_globalRect(cardContext)),
+        onLongPress: metric.onLongPress,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                SurfaceIcon(
+                  icon: metric.icon,
+                  size: 24,
+                  iconSize: 13,
+                  color: metric.color,
                 ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.baseline,
-            textBaseline: TextBaseline.alphabetic,
-            children: [
-              Flexible(
-                child: Text(
-                  metric.value == null ? '—' : metric.format(metric.value!),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                    fontSize: 20,
-                    fontWeight: FontWeight.w700,
-                    height: 1.1,
-                    letterSpacing: 0,
+                const SizedBox(width: 7),
+                Expanded(
+                  child: Text(
+                    metric.label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: t.textMuted,
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
-                ),
-              ),
-              if (metric.unit.isNotEmpty) ...[
-                const SizedBox(width: 4),
-                Text(
-                  metric.unit,
-                  style: Theme.of(context).textTheme.bodySmall
-                      ?.copyWith(color: t.textMuted, fontSize: 10.5),
                 ),
               ],
-            ],
-          ),
-          const SizedBox(height: 8),
-          SizedBox(
-            height: 26,
-            width: double.infinity,
-            child: metric.caption != null
-                ? Align(
-                    alignment: Alignment.centerLeft,
-                    child: Text(
-                      metric.caption!,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.bodySmall
-                          ?.copyWith(color: t.textMuted, fontSize: 10),
-                    ),
-                  )
-                : hasTrend
-                ? CustomPaint(
-                    painter: SparklinePainter(
-                      values: metric.series,
-                      color: metric.color,
-                    ),
-                  )
-                : Align(
-                    alignment: Alignment.centerLeft,
-                    child: Text(
-                      '暂无趋势',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.bodySmall
-                          ?.copyWith(color: t.textMuted, fontSize: 10),
+            ),
+            const SizedBox(height: 7),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.baseline,
+              textBaseline: TextBaseline.alphabetic,
+              children: [
+                Flexible(
+                  child: Text(
+                    metric.value == null ? '—' : metric.format(metric.value!),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 25,
+                      fontWeight: FontWeight.w800,
+                      height: 1.05,
+                      letterSpacing: 0,
+                      fontFeatures: [FontFeature.tabularFigures()],
                     ),
                   ),
-          ),
-        ],
+                ),
+                if (metric.unit.isNotEmpty) ...[
+                  const SizedBox(width: 4),
+                  Text(
+                    metric.unit,
+                    style: Theme.of(context).textTheme.bodySmall
+                        ?.copyWith(color: t.textMuted, fontSize: 10),
+                  ),
+                ],
+              ],
+            ),
+            const SizedBox(height: 7),
+            SizedBox(
+              height: 24,
+              width: double.infinity,
+              child: metric.caption != null
+                  ? Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        metric.caption!,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.bodySmall
+                            ?.copyWith(color: t.textMuted, fontSize: 10),
+                      ),
+                    )
+                  : hasTrend
+                  ? CustomPaint(
+                      painter: SparklinePainter(
+                        values: metric.series,
+                        color: metric.color,
+                      ),
+                    )
+                  : Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        '暂无趋势',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.bodySmall
+                            ?.copyWith(color: t.textMuted, fontSize: 10),
+                      ),
+                    ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -1087,6 +1106,7 @@ class SparklinePainter extends CustomPainter {
     final span = max - min;
     final path = Path();
     var started = false;
+    Offset? first;
     Offset? last;
     for (var i = 0; i < values.length; i++) {
       final value = values[i];
@@ -1101,10 +1121,29 @@ class SparklinePainter extends CustomPainter {
       if (!started) {
         path.moveTo(point.dx, point.dy);
         started = true;
+        first ??= point;
       } else {
         path.lineTo(point.dx, point.dy);
       }
       last = point;
+    }
+    if (first != null && last != null) {
+      final area = Path.from(path)
+        ..lineTo(last.dx, size.height)
+        ..lineTo(first.dx, size.height)
+        ..close();
+      canvas.drawPath(
+        area,
+        Paint()
+          ..shader = LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [
+              color.withValues(alpha: 0.16),
+              color.withValues(alpha: 0),
+            ],
+          ).createShader(Offset.zero & size),
+      );
     }
     final line = Paint()
       ..style = PaintingStyle.stroke

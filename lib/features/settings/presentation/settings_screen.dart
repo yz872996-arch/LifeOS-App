@@ -115,6 +115,7 @@ class SettingsScreen extends ConsumerWidget {
                   ScrollReveal(
                     order: 3,
                     child: _SettingsGroup(
+                      role: ContentSurfaceRole.notice,
                       children: [
                         _SettingsCategoryTile(
                           icon: Icons.logout_rounded,
@@ -165,9 +166,8 @@ class SettingsScreen extends ConsumerWidget {
     if (confirmed == true) {
       final error = await ref.read(sessionProvider.notifier).signOut();
       if (error != null && context.mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(error)));
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(error)));
       }
     }
   }
@@ -194,6 +194,7 @@ class _ProfileCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = context.tokens;
     return ContentSurface(
+      role: ContentSurfaceRole.hero,
       onTap: onTap,
       highlight: true,
       padding: const EdgeInsets.fromLTRB(16, 15, 12, 15),
@@ -248,14 +249,18 @@ class _ProfileCard extends StatelessWidget {
 
 /// 设置主页只放分类入口，细节进入独立页面。
 class _SettingsGroup extends StatelessWidget {
-  const _SettingsGroup({required this.children});
+  const _SettingsGroup({
+    required this.children,
+    this.role = ContentSurfaceRole.group,
+  });
 
   final List<Widget> children;
+  final ContentSurfaceRole role;
 
   @override
   Widget build(BuildContext context) {
     return ContentSurface(
-      highlight: true,
+      role: role,
       borderRadius: const BorderRadius.all(Radius.circular(AppRadius.xl)),
       padding: EdgeInsets.zero,
       child: Column(

@@ -251,6 +251,7 @@ class _ProfileEditor extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = context.tokens;
     return ContentSurface(
+      role: ContentSurfaceRole.hero,
       padding: const EdgeInsets.fromLTRB(18, 18, 18, 16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -435,6 +436,7 @@ class _FamilyCard extends StatelessWidget {
     final t = context.tokens;
     final members = family?.members ?? const <FamilyMember>[];
     return ContentSurface(
+      role: ContentSurfaceRole.group,
       padding: const EdgeInsets.fromLTRB(16, 15, 16, 8),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -563,6 +565,7 @@ class _InviteCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = context.tokens;
     return ContentSurface(
+      role: ContentSurfaceRole.data,
       padding: const EdgeInsets.all(16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,

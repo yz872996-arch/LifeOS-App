@@ -1,4 +1,4 @@
-import 'dart:math' as math;
+import 'dart:async';
 import 'dart:ui' show lerpDouble;
 
 import 'package:material_ui/material_ui.dart';
@@ -149,7 +149,36 @@ class AppFrame extends ConsumerWidget {
   }
 }
 
-class _TopBar extends StatelessWidget {
+class _TopBarFrame {
+  const _TopBarFrame({
+    required this.section,
+    required this.title,
+    required this.subtitle,
+    required this.userName,
+    required this.avatar,
+    required this.actions,
+  });
+
+  factory _TopBarFrame.fromWidget(_TopBar widget) {
+    return _TopBarFrame(
+      section: widget.section,
+      title: widget.title,
+      subtitle: widget.subtitle,
+      userName: widget.userName,
+      avatar: widget.avatar,
+      actions: widget.actions,
+    );
+  }
+
+  final AppSection section;
+  final String title;
+  final String? subtitle;
+  final String? userName;
+  final String? avatar;
+  final List<FrameAction> actions;
+}
+
+class _TopBar extends StatefulWidget {
   const _TopBar({
     required this.section,
     required this.title,
@@ -167,47 +196,199 @@ class _TopBar extends StatelessWidget {
   final List<FrameAction> actions;
 
   @override
+  State<_TopBar> createState() => _TopBarState();
+}
+
+class _TopBarState extends State<_TopBar> {
+  static const double _height = 55;
+  static const double _collapsedSize = 44;
+
+  late _TopBarFrame _displayedFrame;
+  Timer? _expandTimer;
+  bool _collapsed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _displayedFrame = _TopBarFrame.fromWidget(widget);
+  }
+
+  @override
+  void didUpdateWidget(covariant _TopBar oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final current = _TopBarFrame.fromWidget(widget);
+    if (widget.section == oldWidget.section) {
+      if (!_collapsed) _displayedFrame = current;
+      return;
+    }
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _expandTimer?.cancel();
+      _collapsed = false;
+      _displayedFrame = current;
+      return;
+    }
+    _expandTimer?.cancel();
+    setState(() => _collapsed = true);
+    // Keep the circle while the branch pager swaps, then reveal the latest
+    // frame. Re-targeting the implicit animation makes rapid taps settle from
+    // the current geometry instead of jumping back to a full-width bar.
+    _expandTimer = Timer(AppMotion.headerHold, () {
+      if (!mounted) return;
+      setState(() {
+        _collapsed = false;
+        _displayedFrame = _TopBarFrame.fromWidget(widget);
+      });
+    });
+  }
+
+  @override
+  void dispose() {
+    _expandTimer?.cancel();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final t = context.tokens;
-    final personal = section == AppSection.overview && userName != null;
-    final reducedMotion = MediaQuery.disableAnimationsOf(context);
-    return LiquidGlass(
-      strong: true,
-      padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
-      borderRadius: BorderRadius.circular(AppRadius.xl),
-      child: Row(
-        children: [
-          AnimatedSwitcher(
-            duration: reducedMotion ? Duration.zero : AppMotion.standard,
-            switchInCurve: AppMotion.backOut,
-            switchOutCurve: AppMotion.power2Out,
-            layoutBuilder: (currentChild, previousChildren) => Stack(
-              alignment: Alignment.center,
-              children: [...previousChildren, ?currentChild],
-            ),
-            transitionBuilder: (child, animation) {
-              final scale = Tween<double>(begin: 0.84, end: 1).animate(
-                CurvedAnimation(parent: animation, curve: AppMotion.backOut),
-              );
-              return FadeTransition(
-                opacity: animation,
-                child: ScaleTransition(scale: scale, child: child),
+    final current = _TopBarFrame.fromWidget(widget);
+    final compact =
+        current.section == AppSection.overview && current.userName != null
+        ? UserAvatar(
+            name: current.userName!,
+            avatar: current.avatar ?? '',
+            size: 30,
+            showStatus: false,
+          )
+        : Icon(current.section.icon, size: 19, color: context.tokens.accent);
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final width = constraints.maxWidth;
+        return SizedBox(
+          height: _height,
+          child: TweenAnimationBuilder<double>(
+            tween: Tween<double>(end: _collapsed ? 1 : 0),
+            duration: MediaQuery.disableAnimationsOf(context)
+                ? Duration.zero
+                : _collapsed
+                ? AppMotion.headerCollapse
+                : AppMotion.headerExpand,
+            curve: _collapsed ? AppMotion.power3Out : AppMotion.expoOut,
+            builder: (context, collapse, _) {
+              final shellWidth = lerpDouble(width, _collapsedSize, collapse)!;
+              final shellHeight = lerpDouble(
+                _height,
+                _collapsedSize,
+                collapse,
+              )!;
+              final contentOpacity = (1 - collapse).clamp(0.0, 1.0);
+              final compactOpacity = Curves.easeIn.transform(collapse);
+              return Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  Positioned(
+                    left: 0,
+                    top: (_height - shellHeight) / 2,
+                    width: shellWidth,
+                    height: shellHeight,
+                    child: IgnorePointer(
+                      child: RepaintBoundary(
+                        child: LiquidGlass(
+                          key: const ValueKey('app-top-bar-shell'),
+                          strong: true,
+                          padding: EdgeInsets.zero,
+                          borderRadius: BorderRadius.circular(
+                            _collapsedSize / 2,
+                          ),
+                          child: const SizedBox.expand(),
+                        ),
+                      ),
+                    ),
+                  ),
+                  Positioned(
+                    left: 0,
+                    top: (_height - shellHeight) / 2,
+                    width: shellWidth,
+                    height: shellHeight,
+                    child: IgnorePointer(
+                      ignoring: _collapsed || contentOpacity < 0.98,
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(_collapsedSize / 2),
+                        child: OverflowBox(
+                          alignment: Alignment.centerLeft,
+                          minWidth: width,
+                          maxWidth: width,
+                          minHeight: _height,
+                          maxHeight: _height,
+                          child: Opacity(
+                            opacity: contentOpacity,
+                            child: ExcludeSemantics(
+                              excluding: contentOpacity < 0.5,
+                              child: RepaintBoundary(
+                                child: _TopBarRow(
+                                  frame: _displayedFrame,
+                                  interactive: !_collapsed,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  Positioned(
+                    left: 0,
+                    top: (_height - _collapsedSize) / 2,
+                    child: IgnorePointer(
+                      child: ExcludeSemantics(
+                        child: Opacity(
+                          opacity: compactOpacity,
+                          child: SizedBox.square(
+                            dimension: _collapsedSize,
+                            child: Center(child: compact),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
               );
             },
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _TopBarRow extends StatelessWidget {
+  const _TopBarRow({required this.frame, required this.interactive});
+
+  final _TopBarFrame frame;
+  final bool interactive;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    final personal =
+        frame.section == AppSection.overview && frame.userName != null;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
+      child: Row(
+        children: [
+          SizedBox.square(
+            dimension: 39,
             child: personal
                 ? UserAvatar(
-                    key: const ValueKey('user-avatar'),
-                    name: userName!,
-                    avatar: avatar ?? '',
+                    name: frame.userName!,
+                    avatar: frame.avatar ?? '',
                     size: 39,
                     showStatus: false,
                   )
                 : SurfaceIcon(
-                    key: ValueKey(section),
-                    icon: section.icon,
+                    icon: frame.section.icon,
                     size: 39,
                     iconSize: 19,
-                    color: section == AppSection.settings
+                    color: frame.section == AppSection.settings
                         ? t.textMuted
                         : t.accent,
                   ),
@@ -218,69 +399,36 @@ class _TopBar extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
-                _TopBarLabel(
-                  personal ? userName! : title,
+                Text(
+                  personal ? frame.userName! : frame.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: Theme.of(context).textTheme.titleMedium?.copyWith(
                     fontSize: 16,
                     height: 1.2,
                     fontWeight: FontWeight.w700,
                   ),
-                  reducedMotion: reducedMotion,
                 ),
                 const SizedBox(height: 1),
-                _TopBarLabel(
-                  personal ? '用户的主页' : (subtitle ?? section.label),
+                Text(
+                  personal ? '用户的主页' : (frame.subtitle ?? frame.section.label),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: Theme.of(context).textTheme.bodySmall
                       ?.copyWith(color: t.textMuted, fontSize: 11.5),
-                  reducedMotion: reducedMotion,
-                  distance: 0.08,
                 ),
               ],
             ),
           ),
-          for (final action in actions)
+          for (final action in frame.actions)
             Padding(
               padding: const EdgeInsets.only(left: 1),
-              child: _FrameActionButton(action: action),
+              child: IgnorePointer(
+                ignoring: !interactive,
+                child: _FrameActionButton(action: action),
+              ),
             ),
         ],
-      ),
-    );
-  }
-}
-
-class _TopBarLabel extends StatelessWidget {
-  const _TopBarLabel(
-    this.text, {
-    required this.style,
-    required this.reducedMotion,
-    this.distance = 0.12,
-  });
-
-  final String text;
-  final TextStyle? style;
-  final bool reducedMotion;
-  final double distance;
-
-  @override
-  Widget build(BuildContext context) {
-    return TweenAnimationBuilder<double>(
-      key: ValueKey(text),
-      tween: Tween(begin: 0, end: 1),
-      duration: reducedMotion ? Duration.zero : AppMotion.standard,
-      curve: AppMotion.power3Out,
-      builder: (context, value, child) => Opacity(
-        opacity: value,
-        child: Transform.translate(
-          offset: Offset(0, distance * 10 * (1 - value)),
-          child: child,
-        ),
-      ),
-      child: Text(
-        text,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: style,
       ),
     );
   }
@@ -347,45 +495,50 @@ class _AppDockState extends State<_AppDock>
         child: LayoutBuilder(
           builder: (context, constraints) {
             final itemWidth = constraints.maxWidth / AppSection.values.length;
-            return AnimatedBuilder(
-              animation: _slide,
-              builder: (context, _) {
-                final progress = _slide.value.clamp(0.0, 1.0);
-                final stretch = math.sin(math.pi * progress) * itemWidth * 0.16;
-                return Stack(
-                  children: [
-                    Positioned(
-                      left: _position * itemWidth - stretch / 2,
-                      top: 0,
-                      bottom: 0,
-                      width: itemWidth + stretch,
-                      child: const _DockPill(),
-                    ),
-                    Positioned.fill(
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          for (final item in AppSection.values)
-                            Expanded(
-                              child: _DockItem(
-                                item: item,
-                                selected: widget.section == item,
-                                onTap: () {
-                                  final select = widget.onSectionSelected;
-                                  if (select != null) {
-                                    select(item);
-                                  } else {
-                                    context.go(item.path);
-                                  }
-                                },
-                              ),
-                            ),
-                        ],
+            final items = Positioned.fill(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (final item in AppSection.values)
+                    Expanded(
+                      child: _DockItem(
+                        item: item,
+                        selected: widget.section == item,
+                        onTap: () {
+                          final select = widget.onSectionSelected;
+                          if (select != null) {
+                            select(item);
+                          } else {
+                            context.go(item.path);
+                          }
+                        },
                       ),
                     ),
-                  ],
-                );
-              },
+                ],
+              ),
+            );
+            return Stack(
+              children: [
+                AnimatedBuilder(
+                  animation: _slide,
+                  child: const RepaintBoundary(child: _DockPill()),
+                  builder: (context, pill) {
+                    return Positioned(
+                      left: 0,
+                      top: 0,
+                      bottom: 0,
+                      width: itemWidth,
+                      child: Transform.translate(
+                        offset: Offset(_position * itemWidth, 0),
+                        // Moving a fixed-size pill avoids rebuilding the
+                        // navigation row and re-laying it out every frame.
+                        child: pill,
+                      ),
+                    );
+                  },
+                ),
+                items,
+              ],
             );
           },
         ),

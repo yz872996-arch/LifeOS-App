@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -8,6 +10,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/ui/adaptive_date_picker.dart';
 import '../../../core/ui/format.dart';
 import '../../../core/ui/liquid_glass.dart';
+import '../../../core/ui/loading_skeleton.dart';
 import '../../../core/ui/motion.dart';
 import '../../auth/application/session.dart';
 import '../application/data_freshness.dart';
@@ -196,22 +199,178 @@ class _ScrollBody extends StatelessWidget {
   }
 }
 
-class _LoadingView extends StatelessWidget {
+class _LoadingView extends StatefulWidget {
   const _LoadingView();
 
   @override
+  State<_LoadingView> createState() => _LoadingViewState();
+}
+
+class _LoadingViewState extends State<_LoadingView> {
+  Timer? _timer;
+  bool _visible = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _timer = Timer(const Duration(milliseconds: 180), () {
+      if (mounted) setState(() => _visible = true);
+    });
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _timer?.cancel();
+      _visible = true;
+    }
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final t = context.tokens;
-    return Padding(
-      padding: const EdgeInsets.only(top: 96),
+    // A short grace period keeps fast cached loads from flashing a skeleton.
+    if (!_visible) return const SizedBox(height: 420);
+    return SkeletonPulse(
       child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          LifeLoader(size: 20, strokeWidth: 2, color: t.textMuted),
+          const _SkeletonHero(),
+          const SizedBox(height: AppSpacing.lg),
+          LayoutBuilder(
+            builder: (context, constraints) {
+              const gap = AppSpacing.sm;
+              final width = (constraints.maxWidth - gap) / 2;
+              return Wrap(
+                spacing: gap,
+                runSpacing: gap,
+                children: [
+                  for (var i = 0; i < 5; i++)
+                    SizedBox(width: width, child: const _SkeletonMetricCard()),
+                ],
+              );
+            },
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SkeletonHero extends StatelessWidget {
+  const _SkeletonHero();
+
+  @override
+  Widget build(BuildContext context) {
+    return ContentSurface(
+      role: ContentSurfaceRole.hero,
+      padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              const SkeletonBox(width: 34, height: 34, radius: 11),
+              const SizedBox(width: AppSpacing.sm),
+              const Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    SkeletonBox(width: 92, height: 14, radius: 5),
+                    SizedBox(height: 6),
+                    SkeletonBox(width: 132, height: 10, radius: 4),
+                  ],
+                ),
+              ),
+              SkeletonBox(
+                width: 30,
+                height: 30,
+                borderRadius: BorderRadius.circular(AppRadius.pill),
+              ),
+            ],
+          ),
           const SizedBox(height: AppSpacing.md),
-          Text(
-            '正在同步数据',
-            style: Theme.of(context).textTheme.bodySmall
-                ?.copyWith(color: t.textMuted),
+          Row(
+            children: [
+              const Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    SkeletonBox(width: 58, height: 11, radius: 4),
+                    SizedBox(height: 8),
+                    SkeletonBox(width: 112, height: 32, radius: 7),
+                    SizedBox(height: 7),
+                    SkeletonBox(width: 96, height: 10, radius: 4),
+                    SizedBox(height: 9),
+                    SkeletonBox(width: 84, height: 20, radius: 10),
+                  ],
+                ),
+              ),
+              const SizedBox(width: AppSpacing.sm),
+              SkeletonBox(
+                width: 108,
+                height: 108,
+                borderRadius: BorderRadius.circular(54),
+              ),
+            ],
+          ),
+          const SizedBox(height: AppSpacing.md),
+          Row(
+            children: [
+              for (var i = 0; i < 3; i++) ...[
+                const Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      SkeletonBox(width: 44, height: 9, radius: 4),
+                      SizedBox(height: 6),
+                      SkeletonBox(width: 58, height: 14, radius: 5),
+                      SizedBox(height: 7),
+                      SkeletonBox(width: double.infinity, height: 4, radius: 2),
+                    ],
+                  ),
+                ),
+                if (i != 2) const SizedBox(width: AppSpacing.sm),
+              ],
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SkeletonMetricCard extends StatelessWidget {
+  const _SkeletonMetricCard();
+
+  @override
+  Widget build(BuildContext context) {
+    return ContentSurface(
+      role: ContentSurfaceRole.data,
+      padding: const EdgeInsets.fromLTRB(13, 11, 13, 10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Row(
+            children: [
+              SkeletonBox(width: 24, height: 24, radius: 8),
+              SizedBox(width: 7),
+              SkeletonBox(width: 48, height: 10, radius: 4),
+            ],
+          ),
+          const SizedBox(height: 10),
+          const SkeletonBox(width: 72, height: 24, radius: 6),
+          const SizedBox(height: 9),
+          SkeletonBox(
+            width: double.infinity,
+            height: 18,
+            borderRadius: BorderRadius.circular(4),
           ),
         ],
       ),
@@ -459,10 +618,7 @@ Future<void> _openMetricEditor(
       : current?.metricValues.containsKey(spec.metricKey) ?? false;
   final initial = hasOverride
       ? spec.dayField != null
-            ? _specValue(
-                applyDayOverride(raw, current),
-                spec,
-              )
+            ? _specValue(applyDayOverride(raw, current), spec)
             : current?.metricValues[spec.metricKey!]
       : _specValue(raw, spec);
   final outcome = await showModalBottomSheet<_MetricEditOutcome>(
@@ -575,9 +731,8 @@ class _MetricEditSheetState extends State<_MetricEditSheet> {
   void _save() {
     final text = _value.text.trim();
     if (text.isEmpty) {
-      Navigator.of(context).pop(
-        _MetricEditOutcome.value(null, locked: _locked),
-      );
+      Navigator.of(context)
+          .pop(_MetricEditOutcome.value(null, locked: _locked));
       return;
     }
     final value = double.tryParse(text.replaceAll(',', '.'));
@@ -645,9 +800,7 @@ class _MetricEditSheetState extends State<_MetricEditSheet> {
                 inputFormatters: [
                   TextInputFormatter.withFunction((oldValue, newValue) {
                     if (newValue.text.isEmpty ||
-                        RegExp(
-                          r'^\d*(?:[.,]\d*)?$',
-                        ).hasMatch(newValue.text)) {
+                        RegExp(r'^\d*(?:[.,]\d*)?$').hasMatch(newValue.text)) {
                       return newValue;
                     }
                     return oldValue;
@@ -681,21 +834,18 @@ class _MetricEditSheetState extends State<_MetricEditSheet> {
                 ],
               ),
               const SizedBox(height: AppSpacing.sm),
-              FilledButton(
-                onPressed: _save,
-                child: const Text('保存修正'),
-              ),
+              FilledButton(onPressed: _save, child: const Text('保存修正')),
               if (widget.hasOverride)
                 TextButton(
-                  onPressed: () => Navigator.of(context).pop(
-                    _MetricEditOutcome.value(null, locked: _locked),
-                  ),
+                  onPressed: () =>
+                      Navigator.of(context)
+                          .pop(_MetricEditOutcome.value(null, locked: _locked)),
                   child: const Text('清除这项修正'),
                 ),
               TextButton(
-                onPressed: () => Navigator.of(
-                  context,
-                ).pop(const _MetricEditOutcome.dayEditor()),
+                onPressed: () =>
+                    Navigator.of(context)
+                        .pop(const _MetricEditOutcome.dayEditor()),
                 child: const Text('修改一整天的数据'),
               ),
             ],
@@ -1390,14 +1540,16 @@ class _Panel extends StatelessWidget {
   const _Panel({
     required this.child,
     this.padding = const EdgeInsets.all(AppSpacing.md),
+    this.role = ContentSurfaceRole.group,
   });
 
   final Widget child;
   final EdgeInsetsGeometry padding;
+  final ContentSurfaceRole role;
 
   @override
   Widget build(BuildContext context) {
-    return ContentSurface(padding: padding, child: child);
+    return ContentSurface(role: role, padding: padding, child: child);
   }
 }
 
@@ -1436,6 +1588,7 @@ class _EmptyHint extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = context.tokens;
     return _Panel(
+      role: ContentSurfaceRole.notice,
       child: Row(
         children: [
           Icon(Icons.inbox_outlined, size: 20, color: t.textMuted),
@@ -1468,15 +1621,14 @@ class _Banner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
+    return ContentSurface(
+      role: ContentSurfaceRole.notice,
       padding: const EdgeInsets.symmetric(
         horizontal: AppSpacing.sm,
         vertical: AppSpacing.sm,
       ),
-      decoration: BoxDecoration(
-        color: background,
-        borderRadius: BorderRadius.circular(AppRadius.sm),
-      ),
+      borderRadius: BorderRadius.circular(AppRadius.sm),
+      color: background.withValues(alpha: 0.58),
       child: Row(
         children: [
           Icon(icon, size: 17, color: color),

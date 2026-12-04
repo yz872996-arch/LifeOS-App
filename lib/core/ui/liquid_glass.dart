@@ -169,13 +169,16 @@ class GlassIconButton extends StatelessWidget {
   }
 }
 
+enum ContentSurfaceRole { hero, data, group, notice }
+
 /// Content stays crisp and mostly opaque so glass remains a functional layer.
 class ContentSurface extends StatelessWidget {
   const ContentSurface({
     super.key,
     required this.child,
+    this.role = ContentSurfaceRole.group,
     this.padding = const EdgeInsets.all(AppSpacing.md),
-    this.borderRadius = const BorderRadius.all(Radius.circular(AppRadius.lg)),
+    this.borderRadius,
     this.color,
     this.onTap,
     this.onLongPress,
@@ -183,8 +186,9 @@ class ContentSurface extends StatelessWidget {
   });
 
   final Widget child;
+  final ContentSurfaceRole role;
   final EdgeInsetsGeometry padding;
-  final BorderRadius borderRadius;
+  final BorderRadius? borderRadius;
   final Color? color;
   final VoidCallback? onTap;
   final VoidCallback? onLongPress;
@@ -194,56 +198,129 @@ class ContentSurface extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = context.tokens;
     final light = Theme.of(context).brightness == Brightness.light;
+    final highContrast = MediaQuery.highContrastOf(context);
+    final radius =
+        borderRadius ??
+        BorderRadius.all(
+          Radius.circular(switch (role) {
+            ContentSurfaceRole.hero => AppRadius.xl,
+            ContentSurfaceRole.data => 14,
+            ContentSurfaceRole.group => AppRadius.lg,
+            ContentSurfaceRole.notice => AppRadius.md,
+          }),
+        );
+    final fill = switch (role) {
+      ContentSurfaceRole.hero =>
+        light
+            ? [
+                t.surface.withValues(alpha: 0.985),
+                t.surface.withValues(alpha: 0.93),
+              ]
+            : [
+                t.surface.withValues(alpha: 0.94),
+                t.surface.withValues(alpha: 0.86),
+              ],
+      ContentSurfaceRole.data =>
+        light
+            ? [
+                t.surface.withValues(alpha: 0.97),
+                t.surface.withValues(alpha: 0.92),
+              ]
+            : [
+                t.surface.withValues(alpha: 0.90),
+                t.surface.withValues(alpha: 0.82),
+              ],
+      ContentSurfaceRole.group =>
+        light
+            ? [
+                t.surface.withValues(alpha: 0.955),
+                t.surface.withValues(alpha: 0.895),
+              ]
+            : [
+                t.surface.withValues(alpha: 0.86),
+                t.surface.withValues(alpha: 0.78),
+              ],
+      ContentSurfaceRole.notice =>
+        light
+            ? [
+                t.surfaceAlt.withValues(alpha: 0.88),
+                t.surface.withValues(alpha: 0.84),
+              ]
+            : [
+                t.surfaceAlt.withValues(alpha: 0.80),
+                t.surface.withValues(alpha: 0.72),
+              ],
+    };
+    final borderColor = highlight
+        ? t.accent.withValues(alpha: 0.30)
+        : t.glassStroke.withValues(
+            alpha: switch (role) {
+              ContentSurfaceRole.hero => 0.56,
+              ContentSurfaceRole.data => 0.46,
+              ContentSurfaceRole.group => 0.36,
+              ContentSurfaceRole.notice => 0.42,
+            },
+          );
+    final shadow = switch (role) {
+      ContentSurfaceRole.hero => (
+        blur: 18.0,
+        offset: 7.0,
+        alpha: light ? 0.28 : 0.38,
+      ),
+      ContentSurfaceRole.data => (
+        blur: 8.0,
+        offset: 4.0,
+        alpha: light ? 0.17 : 0.30,
+      ),
+      ContentSurfaceRole.group => (
+        blur: 10.0,
+        offset: 4.0,
+        alpha: light ? 0.12 : 0.24,
+      ),
+      ContentSurfaceRole.notice => (blur: 0.0, offset: 0.0, alpha: 0.0),
+    };
     final surface = Container(
       padding: padding,
       decoration: BoxDecoration(
-        color: color,
-        gradient: color == null
+        color: highContrast ? t.surface : color,
+        gradient: color == null && !highContrast
             ? LinearGradient(
                 begin: Alignment.topLeft,
                 end: Alignment.bottomRight,
-                colors: light
-                    ? [
-                        t.surface.withValues(alpha: 0.74),
-                        t.surface.withValues(alpha: 0.62),
-                      ]
-                    : [
-                        t.surface.withValues(alpha: 0.58),
-                        t.surface.withValues(alpha: 0.44),
-                      ],
+                colors: fill,
               )
             : null,
-        borderRadius: borderRadius,
+        borderRadius: radius,
         border: Border.all(
-          color: highlight
-              ? t.accent.withValues(alpha: 0.26)
-              : t.glassStroke.withValues(alpha: 0.4),
+          color: highContrast ? t.border : borderColor,
+          width: highContrast ? 1.2 : 1,
         ),
       ),
       child: child,
     );
     // 卡片曾经逐张挂 BackdropFilter：视频背景下每帧都要重新做一次高斯模糊，
-    // 5 张卡就是 5 次全屏采样。改用提高不透明度的半透明填充，
-    // 静态观感接近，但不再有每帧模糊合成；高对比模式下本来就是纯色。
-    final glass = ClipRRect(borderRadius: borderRadius, child: surface);
-    final shadowed = DecoratedBox(
-      decoration: BoxDecoration(
-        borderRadius: borderRadius,
-        boxShadow: [
-          BoxShadow(
-            color: t.shadow.withValues(alpha: light ? 0.6 : 0.5),
-            blurRadius: 12,
-            offset: const Offset(0, 5),
-          ),
-        ],
-      ),
-      child: glass,
-    );
+    // 5 张卡就是 5 次全屏采样。提高不透明度后仍是分层表面，但不再模糊背景。
+    final glass = ClipRRect(borderRadius: radius, child: surface);
+    final shadowed = shadow.alpha <= 0 || highContrast
+        ? glass
+        : DecoratedBox(
+            decoration: BoxDecoration(
+              borderRadius: radius,
+              boxShadow: [
+                BoxShadow(
+                  color: t.shadow.withValues(alpha: shadow.alpha),
+                  blurRadius: shadow.blur,
+                  offset: Offset(0, shadow.offset),
+                ),
+              ],
+            ),
+            child: glass,
+          );
     if (onTap == null && onLongPress == null) return shadowed;
     return SpringPressable(
       onTap: onTap,
       onLongPress: onLongPress,
-      borderRadius: borderRadius,
+      borderRadius: radius,
       pressedScale: 0.985,
       hoverScale: 1.003,
       hoverColor: t.accent.withValues(alpha: 0.035),
