@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/api/api_failure.dart';
 import '../../../core/auth/token_store.dart';
+import '../../../core/cache/scoped_memory_cache.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/ui/detail_scaffold.dart';
 import '../../../core/ui/format.dart';
@@ -245,8 +246,9 @@ String _weekday(DateTime day) {
 }
 
 /// AI 解析缓存：只保存成功结果。失败或超时后再次进入会立刻重试，
-/// 不会被一次坏结果锁住 10 分钟。
-final Map<String, _InsightCacheEntry> _insightCache = {};
+/// 不会被一次坏结果锁住 10 分钟；换账号立即清空，容量有上限。
+final ScopedMemoryCache<String, _InsightCacheEntry> _insightCache =
+    ScopedMemoryCache(maxEntries: 32);
 
 String _insightCacheKey(String scope, MetricRequest request) =>
     '$scope|${request.kind.name}|${fmtIsoDay(request.normalizedDay)}';
@@ -255,6 +257,7 @@ String _insightCacheKey(String scope, MetricRequest request) =>
 final metricInsightProvider = FutureProvider.autoDispose
     .family<MetricAnalysis?, MetricRequest>((ref, request) async {
       final scope = ref.watch(accountScopeProvider);
+      _insightCache.bindScope(scope);
       final cacheKey = _insightCacheKey(scope, request);
       final cached = _insightCache[cacheKey];
       if (cached != null &&
@@ -778,6 +781,7 @@ class _DetailBody extends ConsumerWidget {
 
 void _retryInsight(WidgetRef ref, MetricRequest request) {
   final scope = ref.read(accountScopeProvider);
+  _insightCache.bindScope(scope);
   _insightCache.remove(_insightCacheKey(scope, request));
   ref.invalidate(metricInsightProvider(request));
 }

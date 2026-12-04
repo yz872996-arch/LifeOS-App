@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/api/api_failure.dart';
 import '../../../core/auth/token_store.dart';
+import '../../../core/cache/scoped_memory_cache.dart';
 import '../../../core/ui/format.dart';
 import '../../auth/data/auth_repository.dart';
 import '../domain/overview.dart';
@@ -56,17 +57,39 @@ class UserGoals {
 }
 
 class DashboardRepository {
-  DashboardRepository(this._ref);
+  DashboardRepository(this._ref) {
+    // 换账号时不等下一次请求，立刻把上一个账号的内存快照丢掉。
+    _ref.listen<String>(accountScopeProvider, (previous, next) {
+      if (previous != next) _bindScope(next);
+    });
+  }
 
   final Ref _ref;
-  final Map<String, _OverviewCacheEntry> _cache = {};
-  final Map<String, _RangeCacheEntry> _rangeCache = {};
+  final ScopedMemoryCache<String, _OverviewCacheEntry> _cache =
+      ScopedMemoryCache(maxEntries: 24);
+  final ScopedMemoryCache<String, _RangeCacheEntry> _rangeCache =
+      ScopedMemoryCache(maxEntries: 8);
   final Map<String, Future<List<Overview>>> _rangeInflight = {};
   Future<void> _cacheWrites = Future<void>.value();
+  String? _scope;
+
+  String _scopeNow() {
+    final scope = _ref.read(accountScopeProvider);
+    _bindScope(scope);
+    return scope;
+  }
+
+  void _bindScope(String scope) {
+    if (_scope == scope) return;
+    _scope = scope;
+    _cache.clear();
+    _rangeCache.clear();
+    _rangeInflight.clear();
+  }
 
   /// 首帧优先取内存或磁盘快照；网络刷新由 OverviewController 在后台触发。
   Overview? cachedOverviewNow({DateTime? day}) {
-    final scope = _ref.read(accountScopeProvider);
+    final scope = _scopeNow();
     final requested = day == null ? 'today' : fmtIsoDay(day);
     final cacheKey = '$scope|$requested';
     final memory = _cache[cacheKey];
@@ -83,7 +106,7 @@ class DashboardRepository {
   Future<Overview?> cachedOverview({DateTime? day}) async {
     final immediate = cachedOverviewNow(day: day);
     if (immediate != null) return immediate;
-    final scope = _ref.read(accountScopeProvider);
+    final scope = _scopeNow();
     final requested = day == null ? 'today' : fmtIsoDay(day);
     final disk = await _ref
         .read(overviewCacheProvider)
@@ -96,14 +119,14 @@ class DashboardRepository {
 
   /// 磁盘快照的写入时刻：离线横幅靠它说清"这是几点的数据"。
   DateTime? cachedOverviewFetchedAtNow({DateTime? day}) {
-    final scope = _ref.read(accountScopeProvider);
+    final scope = _scopeNow();
     return _ref
         .read(overviewCacheProvider)
         .readFetchedAtNow(scope: scope, day: day);
   }
 
   Future<Overview> overview({DateTime? day, bool fresh = false}) async {
-    final scope = _ref.read(accountScopeProvider);
+    final scope = _scopeNow();
     final requested = day == null ? 'today' : fmtIsoDay(day);
     final cacheKey = '$scope|$requested';
     final cached = _cache[cacheKey];
@@ -121,7 +144,10 @@ class DashboardRepository {
         );
     try {
       final value = Overview.fromJson(json);
-      _cache[cacheKey] = _OverviewCacheEntry(value, DateTime.now());
+      // 换号后晚到的响应不写回内存，避免旧账号数据重新滞留。
+      if (_scope == scope) {
+        _cache[cacheKey] = _OverviewCacheEntry(value, DateTime.now());
+      }
       // 磁盘快照只服务下一次冷启动；不要让它挡住这次已经拿到的数据上屏。
       _scheduleCacheWrite(
         cacheKey: cacheKey,
@@ -156,7 +182,7 @@ class DashboardRepository {
   /// 近 N 天趋势。首页和详情页会请求同一段范围，
   /// 这里做短时缓存 + 并发合并，避免同一次点击重复打后端。
   Future<List<Overview>> overviewRange({required DateTime end, int days = 7}) {
-    final scope = _ref.read(accountScopeProvider);
+    final scope = _scopeNow();
     final safeDays = days.clamp(1, 31);
     final key = '$scope|${fmtIsoDay(end)}|$safeDays';
     final cached = _rangeCache[key];
@@ -169,7 +195,9 @@ class DashboardRepository {
     if (pending != null) return pending;
     final future = _fetchOverviewRange(end: end, days: safeDays)
         .then((values) {
-          _rangeCache[key] = _RangeCacheEntry(values, DateTime.now());
+          if (_scope == scope) {
+            _rangeCache[key] = _RangeCacheEntry(values, DateTime.now());
+          }
           return values;
         })
         .whenComplete(() {
