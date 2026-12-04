@@ -28,6 +28,16 @@ void main() {
     expect(ApiClient.normalizeBaseUrl(''), '');
   });
 
+  test('识别明文传输地址', () {
+    expect(ApiClient.isPlaintextUrl('192.168.1.5:8000'), isTrue);
+    expect(ApiClient.isPlaintextUrl('http://lifeos.local:8000'), isTrue);
+    expect(
+      ApiClient.isPlaintextUrl('desktop-0fhutt6.tail529b23.ts.net'),
+      isFalse,
+    );
+    expect(ApiClient.isPlaintextUrl('https://10.0.0.2:8443'), isFalse);
+  });
+
   test('数字格式化', () {
     expect(fmtKcal(1420.4), '1,420');
     expect(fmtKcal(null), '—');

@@ -138,6 +138,11 @@ class ApiClient {
 
   void close() => _dio.close(force: true);
 
+  /// 地址是否会在网络上以明文传输凭据与业务数据。
+  static bool isPlaintextUrl(String raw) {
+    return normalizeBaseUrl(raw).startsWith('http://');
+  }
+
   /// 去掉结尾斜杠；局域网地址补 http，公网域名补 https。
   static String normalizeBaseUrl(String raw) {
     var value = raw.trim();

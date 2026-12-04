@@ -36,6 +36,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
   bool _obscurePassword = true;
   String? _error;
   String? _serverNotice;
+  String? _plaintextConfirmedFor;
 
   @override
   void initState() {
@@ -96,6 +97,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
     setState(() {
       _server.text = normalized;
       _serverNotice = null;
+      _plaintextConfirmedFor = null;
     });
   }
 
@@ -116,7 +118,10 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
       _server.text = server.baseUrl;
       await ref.read(serverUrlProvider.notifier).save(server.baseUrl);
       if (!mounted) return;
-      setState(() => _serverNotice = '已连接 ${server.name}');
+      setState(() {
+        _serverNotice = '已连接 ${server.name}';
+        _plaintextConfirmedFor = null;
+      });
     } catch (_) {
       if (!mounted) return;
       setState(() => _serverNotice = '局域网发现失败，请检查网络权限或手动填写地址');
@@ -128,6 +133,32 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
   Future<void> _submit() async {
     if (_submitting) return;
     if (!(_formKey.currentState?.validate() ?? false)) return;
+    final normalized = ApiClient.normalizeBaseUrl(_server.text);
+    if (ApiClient.isPlaintextUrl(normalized) &&
+        _plaintextConfirmedFor != normalized) {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('连接未加密'),
+          content: const Text(
+            '当前使用明文 HTTP。登录密码、会话令牌和健康数据可能被同一 '
+            'Wi-Fi 下的其他设备截获。只在你信任的家庭局域网继续。',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(false),
+              child: const Text('取消'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(context).pop(true),
+              child: const Text('仍要连接'),
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true || !mounted) return;
+      _plaintextConfirmedFor = normalized;
+    }
     FocusScope.of(context).unfocus();
     setState(() {
       _submitting = true;
@@ -170,6 +201,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
     final t = context.tokens;
     final notice = ref.watch(sessionProvider).value?.notice;
     final isRegister = _mode == _AuthMode.register;
+    final plaintext = ApiClient.isPlaintextUrl(_server.text);
 
     return Scaffold(
       backgroundColor: Colors.transparent,
@@ -222,6 +254,15 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                         style: Theme.of(context).textTheme.bodyMedium
                             ?.copyWith(color: t.textMuted, height: 1.65),
                       ),
+                      if (plaintext) ...[
+                        const SizedBox(height: AppSpacing.md),
+                        _AuthBanner(
+                          icon: Icons.wifi_tethering_error_rounded,
+                          text: '当前为明文局域网连接，密码和会话可能被同一 '
+                              'Wi-Fi 下其他设备截获。建议改用 HTTPS 地址。',
+                          color: t.amber,
+                        ),
+                      ],
                       const SizedBox(height: 22),
                       if (notice != null && notice.isNotEmpty) ...[
                         _AuthBanner(

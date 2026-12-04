@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/api/api_client.dart';
 import '../../../core/api/api_failure.dart';
 import '../../../core/auth/token_store.dart';
 import '../../../core/theme/app_theme.dart';
@@ -10,6 +11,7 @@ import '../../../core/ui/liquid_glass.dart';
 import '../../../core/ui/motion.dart';
 import '../../auth/application/session.dart';
 import '../../auth/application/scope_storage.dart';
+import '../../auth/data/auth_repository.dart';
 import '../../dashboard/application/overview_controller.dart';
 import '../../dashboard/data/dashboard_repository.dart';
 import '../../dashboard/data/overview_cache.dart';
@@ -172,6 +174,8 @@ class PrivacySettingsScreen extends ConsumerWidget {
     final session = ref.watch(sessionProvider).value;
     final user = session?.user;
     final aiAllowed = ref.watch(aiConsentProvider);
+    final serverUrl = ref.watch(serverUrlProvider);
+    final plaintext = ApiClient.isPlaintextUrl(serverUrl);
     final t = context.tokens;
     final rows = const [
       ('所有健康数据按 user_id 查询', '跨账户数据不会进入同一个结果集'),
@@ -249,6 +253,47 @@ class PrivacySettingsScreen extends ConsumerWidget {
                                 ],
                               ),
                             ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: AppSpacing.md),
+                    ContentSurface(
+                      padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Icon(
+                            plaintext
+                                ? Icons.wifi_tethering_error_rounded
+                                : Icons.lock_rounded,
+                            size: 19,
+                            color: plaintext ? t.amber : t.accent,
+                          ),
+                          const SizedBox(width: AppSpacing.sm),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  plaintext ? '明文局域网连接' : 'HTTPS 加密连接',
+                                  style: Theme.of(context).textTheme.bodyMedium
+                                      ?.copyWith(fontWeight: FontWeight.w700),
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  plaintext
+                                      ? '密码、会话和健康数据可能被同一 Wi-Fi '
+                                            '下其他设备截获。'
+                                      : '传输内容经过 TLS 加密。',
+                                  style: Theme.of(context).textTheme.bodySmall
+                                      ?.copyWith(
+                                        color: t.textMuted,
+                                        height: 1.5,
+                                      ),
+                                ),
+                              ],
+                            ),
+                          ),
                         ],
                       ),
                     ),
