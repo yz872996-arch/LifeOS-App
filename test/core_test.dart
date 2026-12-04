@@ -75,6 +75,43 @@ void main() {
     expect(failure.message, '登录已失效，请重新配对');
   });
 
+  test('校验错误和服务器内部错误不直接展示 detail', () {
+    final request = RequestOptions(path: '/api/v1/overview');
+    final validation = ApiFailure.fromDio(
+      DioException(
+        requestOptions: request,
+        type: DioExceptionType.badResponse,
+        response: Response(
+          requestOptions: request,
+          statusCode: 422,
+          data: {
+            'detail': [
+              {
+                'loc': ['body', 'secret_field'],
+                'msg': 'field required',
+              },
+            ],
+          },
+        ),
+      ),
+    );
+    final internal = ApiFailure.fromDio(
+      DioException(
+        requestOptions: request,
+        type: DioExceptionType.badResponse,
+        response: Response(
+          requestOptions: request,
+          statusCode: 500,
+          data: {'detail': 'Traceback: database password=secret'},
+        ),
+      ),
+    );
+
+    expect(validation.message, '请求参数不正确，请检查输入后重试');
+    expect(internal.message, '服务器暂时出错，请稍后再试');
+    expect(internal.message, isNot(contains('Traceback')));
+  });
+
   test('Windows 渲染设置可持久化并容错', () {
     final directory = Directory.systemTemp.createTempSync('lifeos-renderer-');
     addTearDown(() => directory.deleteSync(recursive: true));

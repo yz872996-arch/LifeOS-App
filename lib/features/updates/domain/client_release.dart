@@ -9,6 +9,7 @@ class ClientRelease {
     required this.size,
     required this.downloadUrl,
     required this.mandatory,
+    required this.signature,
   });
 
   final String platform;
@@ -20,16 +21,19 @@ class ClientRelease {
   final int size;
   final String downloadUrl;
   final bool mandatory;
+  final String signature;
 
   factory ClientRelease.fromJson(Map<String, dynamic> json) {
     final version = (json['version'] ?? '').toString();
     final file = (json['file'] ?? '').toString();
     final sha = (json['sha256'] ?? '').toString().toLowerCase();
     final url = (json['download_url'] ?? '').toString();
+    final signature = (json['signature'] ?? '').toString();
     if (version.isEmpty ||
         !_isPlainFileName(file) ||
         sha.length != 64 ||
-        url.isEmpty) {
+        url.isEmpty ||
+        signature.isEmpty) {
       throw const FormatException('更新清单不完整');
     }
     return ClientRelease(
@@ -42,6 +46,7 @@ class ClientRelease {
       size: int.tryParse('${json['size'] ?? 0}') ?? 0,
       downloadUrl: url,
       mandatory: json['mandatory'] == true,
+      signature: signature,
     );
   }
 }

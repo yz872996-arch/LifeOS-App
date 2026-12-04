@@ -12,6 +12,9 @@ class AppConfig {
     defaultValue: false,
   );
 
-  static const previewUsername = String.fromEnvironment('PREVIEW_USERNAME');
-  static const previewPassword = String.fromEnvironment('PREVIEW_PASSWORD');
+  /// Ed25519 public key (base64) used to authenticate update manifests.
+  static const updatePublicKey = String.fromEnvironment(
+    'UPDATE_PUBLIC_KEY',
+    defaultValue: 'qQbc3yb6kMMCQhF53sckbsRsJcmEamALr75+Jjk5AQw=',
+  );
 }

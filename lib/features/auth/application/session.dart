@@ -75,31 +75,11 @@ class SessionController extends AsyncNotifier<SessionState> {
     final store = ref.watch(tokenStoreProvider);
     final token = store.cachedToken;
     if (token == null || token.isEmpty) {
-      return _buildWithoutToken(store);
+      return const SessionState.signedOut();
     }
     final generation = ++_generation;
     unawaited(_revalidateSession(store, generation));
     return _cachedSession(store);
-  }
-
-  Future<SessionState> _buildWithoutToken(TokenStore store) async {
-    if (kDebugMode && AppConfig.previewUsername.isNotEmpty) {
-      try {
-        final result = await ref
-            .read(authRepositoryProvider)
-            .login(
-              baseUrl: AppConfig.defaultBaseUrl,
-              username: AppConfig.previewUsername,
-              password: AppConfig.previewPassword,
-              deviceName: defaultDeviceLabel(),
-              platform: platformName(),
-            );
-        return await _storeSession(result);
-      } catch (_) {
-        // 预览账号仅在显式传入 dart-define 时使用。
-      }
-    }
-    return const SessionState.signedOut();
   }
 
   SessionState _cachedSession(TokenStore store) {

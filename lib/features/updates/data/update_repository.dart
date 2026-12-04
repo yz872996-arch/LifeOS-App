@@ -11,9 +11,11 @@ import 'package:path_provider/path_provider.dart';
 import '../../../core/api/api_client.dart';
 import '../../../core/api/api_failure.dart';
 import '../../../core/auth/token_store.dart';
+import '../../../core/config/app_config.dart';
 import '../../auth/data/auth_repository.dart';
 import '../domain/client_release.dart';
 import '../domain/release_download.dart';
+import '../domain/release_signature.dart';
 
 final updateRepositoryProvider = Provider<UpdateRepository>(
   (ref) => UpdateRepository(ref),
@@ -33,7 +35,15 @@ class UpdateRepository {
       final json = await _ref
           .read(apiClientProvider)
           .getJson('/api/v1/releases/latest', query: {'platform': platform});
-      return ClientRelease.fromJson(json);
+      final release = ClientRelease.fromJson(json);
+      final signed = await verifyReleaseSignature(
+        release,
+        publicKeyBase64: AppConfig.updatePublicKey,
+      );
+      if (!signed) {
+        throw const ApiFailure(ApiFailureKind.badResponse, '更新清单签名无效，已停止更新');
+      }
+      return release;
     } on ApiFailure catch (failure) {
       if (failure.statusCode == 404) return null;
       rethrow;
@@ -139,8 +149,12 @@ class UpdateRepository {
       'powershell.exe',
       [
         '-NoProfile',
+        // RemoteSigned 允许我们刚写到临时目录的本地脚本，同时不会放行
+        // 带 Internet 标记的未签名脚本；它比 Bypass 收敛，也不依赖用户机器
+        // 的 LocalMachine 策略（默认可能是 Restricted，会把更新挡掉）。
         '-ExecutionPolicy',
-        'Bypass',
+        'RemoteSigned',
+        '-NonInteractive',
         '-WindowStyle',
         'Hidden',
         '-File',

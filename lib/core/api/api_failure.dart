@@ -73,11 +73,17 @@ class ApiFailure implements Exception {
           detail ?? '操作太频繁，请稍后再试',
           statusCode: status,
         );
+      case 422:
+        return ApiFailure(
+          ApiFailureKind.badResponse,
+          '请求参数不正确，请检查输入后重试',
+          statusCode: status,
+        );
     }
     if (status != null && status >= 500) {
       return ApiFailure(
         ApiFailureKind.server,
-        detail ?? '服务器暂时出错，请稍后再试',
+        '服务器暂时出错，请稍后再试',
         statusCode: status,
       );
     }
@@ -91,7 +97,7 @@ class ApiFailure implements Exception {
   static String? _detailText(dynamic data) {
     if (data is Map) {
       final detail = data['detail'];
-      if (detail is String && detail.trim().isNotEmpty) return detail;
+      if (detail is String) return _safeDetail(detail);
       if (detail is List) {
         final parts = detail
             .whereType<Map>()
@@ -99,10 +105,18 @@ class ApiFailure implements Exception {
             .whereType<String>()
             .where((msg) => msg.isNotEmpty)
             .toList();
-        if (parts.isNotEmpty) return parts.join('；');
+        if (parts.isNotEmpty) return _safeDetail(parts.join('；'));
       }
     }
     return null;
+  }
+
+  static String? _safeDetail(String value) {
+    final clean = value
+        .replaceAll(RegExp(r'[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]'), '')
+        .trim();
+    if (clean.isEmpty) return null;
+    return clean.length <= 200 ? clean : '${clean.substring(0, 200)}…';
   }
 
   @override
