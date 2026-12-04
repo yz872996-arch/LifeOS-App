@@ -79,11 +79,15 @@ class OverviewController extends AsyncNotifier<Overview> {
   int? _inFlightGeneration;
   DateTime? _refreshingSince;
   Timer? _refreshingHide;
+  Timer? _retryTimer;
+  int _retryAttempt = 0;
 
   @override
   FutureOr<Overview> build() {
     // 账号切换必须重新取数，否则 B 登录后首屏会先看到 A 的睡眠/心率/支出。
     ref.watch(accountScopeProvider);
+    _cancelRetry();
+    _retryAttempt = 0;
     _generation++;
     final day = ref.watch(selectedDayProvider);
     final generation = _generation;
@@ -192,10 +196,37 @@ class OverviewController extends AsyncNotifier<Overview> {
 
   Future<_OverviewLoadOutcome> _capture(Future<Overview> future) async {
     try {
-      return _OverviewLoadOutcome(value: await future);
+      final value = await future;
+      _cancelRetry();
+      _retryAttempt = 0;
+      return _OverviewLoadOutcome(value: value);
     } catch (error, stackTrace) {
+      if (error is ApiFailure && error.isUnreachable) {
+        _scheduleRetry();
+      }
       return _OverviewLoadOutcome(error: error, stackTrace: stackTrace);
     }
+  }
+
+  /// 前台离线时按 10s→20s→30s→60s 退避重试，网络的短暂抖动可以自己恢复。
+  void _scheduleRetry() {
+    if (_retryTimer != null) return;
+    if (_retryAttempt >= 6) return;
+    const delays = [10, 20, 30, 60, 60, 60];
+    final seconds = delays[_retryAttempt.clamp(0, delays.length - 1)];
+    _retryAttempt++;
+    _retryTimer = Timer(Duration(seconds: seconds), () {
+      _retryTimer = null;
+      if (!ref.mounted) return;
+      final session = ref.read(sessionProvider).value;
+      if (session?.signedIn != true) return;
+      unawaited(ref.read(overviewProvider.notifier).refresh(force: true));
+    });
+  }
+
+  void _cancelRetry() {
+    _retryTimer?.cancel();
+    _retryTimer = null;
   }
 
   /// 有缓存时静默换新；失败只标记离线，不覆盖已展示数据。

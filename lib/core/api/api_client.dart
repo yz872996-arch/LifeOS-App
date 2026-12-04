@@ -35,17 +35,36 @@ class ApiClient {
     String path, {
     Map<String, dynamic>? query,
     bool authenticated = true,
+    Duration? connectTimeout,
+    Duration? receiveTimeout,
+    bool retryOnUnreachable = true,
   }) async {
-    try {
-      final response = await _dio.get<dynamic>(
-        path,
-        queryParameters: query,
-        options: Options(extra: {'auth': authenticated}),
-      );
-      return _asMap(response.data);
-    } on DioException catch (error) {
-      throw ApiFailure.fromDio(error);
+    for (var attempt = 0; attempt < 2; attempt++) {
+      try {
+        final response = await _dio.get<dynamic>(
+          path,
+          queryParameters: query,
+          options: Options(
+            extra: {'auth': authenticated},
+            connectTimeout: connectTimeout,
+            receiveTimeout: receiveTimeout,
+          ),
+        );
+        return _asMap(response.data);
+      } on DioException catch (error) {
+        final failure = ApiFailure.fromDio(error);
+        // 手机刚唤醒、Funnel 换路由时第一次连接常被卡掉；
+        // GET 是幂等的，退避后补一次能救回大部分“打开就超时”。
+        final canRetry =
+            retryOnUnreachable &&
+            attempt == 0 &&
+            (failure.kind == ApiFailureKind.network ||
+                failure.kind == ApiFailureKind.timeout);
+        if (!canRetry) throw failure;
+        await Future<void>.delayed(const Duration(milliseconds: 400));
+      }
     }
+    throw const ApiFailure(ApiFailureKind.network, '连不上服务器，请检查地址或网络');
   }
 
   Future<Map<String, dynamic>> postJson(

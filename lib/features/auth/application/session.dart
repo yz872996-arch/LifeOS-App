@@ -18,6 +18,30 @@ final sessionProvider = AsyncNotifierProvider<SessionController, SessionState>(
   SessionController.new,
 );
 
+/// 换服务器地址前先确认新地址真的能应答。
+/// 一次网络抖动就清令牌换地址，会把还能用的账号直接踢下线。
+final serverReachabilityProbeProvider = Provider<Future<bool> Function(String)>((
+  ref,
+) {
+  return (baseUrl) async {
+    final client = ApiClient(baseUrl: baseUrl);
+    try {
+      await client.getJson(
+        '/api/health',
+        authenticated: false,
+        connectTimeout: const Duration(seconds: 4),
+        receiveTimeout: const Duration(seconds: 4),
+        retryOnUnreachable: false,
+      );
+      return true;
+    } catch (_) {
+      return false;
+    } finally {
+      client.close();
+    }
+  };
+});
+
 class SessionState {
   const SessionState.signedOut({this.notice})
     : signedIn = false,
@@ -167,6 +191,11 @@ class SessionController extends AsyncNotifier<SessionState> {
       final fallback = ApiClient.normalizeBaseUrl(AppConfig.defaultBaseUrl);
       final current = ApiClient.normalizeBaseUrl(ref.read(serverUrlProvider));
       if (fallback.isEmpty || fallback == current) rethrow;
+      // 只有新地址真的应答才切换；否则保持离线登录态，等下次再试。
+      final reachable = await ref.read(serverReachabilityProbeProvider)(
+        fallback,
+      );
+      if (!reachable) rethrow;
       // 换服务器前先丢掉旧令牌：凭据不跨域名携带，重试若失败就正常走重新登录。
       try {
         await ref.read(tokenStoreProvider).clearToken();

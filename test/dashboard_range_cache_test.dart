@@ -17,6 +17,9 @@ class _RangeApi extends ApiClient {
     String path, {
     Map<String, dynamic>? query,
     bool authenticated = true,
+    Duration? connectTimeout,
+    Duration? receiveTimeout,
+    bool retryOnUnreachable = true,
   }) {
     if (path == '/api/v1/overview/range') {
       calls++;

@@ -82,6 +82,9 @@ class _FakeApiClient extends ApiClient {
     String path, {
     Map<String, dynamic>? query,
     bool authenticated = true,
+    Duration? connectTimeout,
+    Duration? receiveTimeout,
+    bool retryOnUnreachable = true,
   }) async {
     if (path == '/api/v1/overview') overviewCalls++;
     if (path == '/api/v1/auth/me') meCalls++;
@@ -99,6 +102,9 @@ class _ControlledApiClient extends ApiClient {
     String path, {
     Map<String, dynamic>? query,
     bool authenticated = true,
+    Duration? connectTimeout,
+    Duration? receiveTimeout,
+    bool retryOnUnreachable = true,
   }) {
     if (path == '/api/v1/overview') {
       final request = Completer<Map<String, dynamic>>();
@@ -321,6 +327,7 @@ void main() {
     final container = ProviderContainer(
       overrides: [
         tokenStoreProvider.overrideWithValue(store),
+        serverReachabilityProbeProvider.overrideWithValue((_) async => true),
         authRepositoryProvider.overrideWith(
           (ref) => _FakeAuthRepository(ref, () async {
             calls++;
@@ -352,6 +359,35 @@ void main() {
     final session = container.read(sessionProvider).value;
     expect(session?.signedIn, isFalse);
     expect(session?.notice, isNotNull);
+  });
+
+  test('内置地址也探测不到时保持离线登录，不清令牌', () async {
+    final store = await _storedSession();
+    final tokenBefore = store.cachedToken;
+    final container = ProviderContainer(
+      overrides: [
+        tokenStoreProvider.overrideWithValue(store),
+        serverReachabilityProbeProvider.overrideWithValue((_) async => false),
+        authRepositoryProvider.overrideWith(
+          (ref) => _FakeAuthRepository(
+            ref,
+            () async =>
+                throw const ApiFailure(ApiFailureKind.timeout, '连接超时'),
+          ),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    expect(container.read(sessionProvider).value?.signedIn, isTrue);
+    await _flush();
+
+    // 网络抖动不该把人踢下线：令牌、地址都保持原样，只标记离线。
+    expect(store.cachedToken, tokenBefore);
+    expect(store.cachedServerUrl, isNot('http://127.0.0.1:8000'));
+    final session = container.read(sessionProvider).value;
+    expect(session?.signedIn, isTrue);
+    expect(session?.offline, isTrue);
   });
 
   test('回前台只刷新今天，并遵守 60 秒节流', () {
