@@ -9,6 +9,7 @@ import '../../../core/ui/liquid_glass.dart';
 import '../../../core/ui/motion.dart';
 import '../../../core/ui/user_avatar.dart';
 import '../../auth/application/session.dart';
+import '../../updates/application/update_controller.dart';
 
 class SettingsScreen extends ConsumerWidget {
   const SettingsScreen({super.key});
@@ -18,6 +19,12 @@ class SettingsScreen extends ConsumerWidget {
     final session = ref.watch(sessionProvider).value;
     final user = session?.user;
     final t = context.tokens;
+    // 版本号只认安装包里的 PackageInfo，避免和 pubspec 版本脱节。
+    final update = ref.watch(updateProvider).value;
+    final versionLabel = update == null
+        ? 'LifeOS · 构建 $kBuildSha'
+        : 'LifeOS ${update.currentVersion} (${update.currentBuild}) · '
+              '构建 $kBuildSha';
 
     return LifeScrollSmoother(
       child: ListView(
@@ -131,7 +138,7 @@ class SettingsScreen extends ConsumerWidget {
                   const SizedBox(height: AppSpacing.lg),
                   Center(
                     child: Text(
-                      'LifeOS $kAppVersion · 构建 $kBuildSha',
+                      versionLabel,
                       style: Theme.of(context).textTheme.bodySmall
                           ?.copyWith(color: t.textMuted, fontSize: 11),
                     ),

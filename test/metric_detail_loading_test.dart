@@ -104,6 +104,36 @@ void main() {
     expect(calls, 2);
   });
 
+  testWidgets('部分日期缺失时用 — 代替假 0，并说明缺失天数', (tester) async {
+    tester.view.physicalSize = const Size(420, 1400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    final request = MetricRequest(MetricKind.steps, _today);
+    final points = [
+      for (var i = 6; i >= 0; i--)
+        MetricPoint(
+          day: _today.subtract(Duration(days: i)),
+          value: i.isEven ? null : 500.0 + i,
+        ),
+    ];
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          metricSeriesProvider(request).overrideWith((ref) async => points),
+          metricInsightProvider(request).overrideWith((ref) async => null),
+        ],
+        child: _app(MetricDetailScreen(kind: MetricKind.steps, day: _today)),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('近 7 天'), findsOneWidget);
+    expect(find.textContaining('4 天没有数据'), findsOneWidget);
+    expect(find.text('—'), findsWidgets);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('iOS 详情同时保留卡片飞行和右滑返回', (tester) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);

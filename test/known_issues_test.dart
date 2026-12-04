@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lifeos_app/core/api/api_failure.dart';
 import 'package:lifeos_app/core/auth/token_store.dart';
 import 'package:lifeos_app/core/ui/error_text.dart';
 import 'package:lifeos_app/core/ui/format.dart';
@@ -135,6 +136,24 @@ class _RangeDashboardRepository extends DashboardRepository {
   Future<Overview> overview({DateTime? day, bool fresh = false}) async {
     singleCalls++;
     return _overview(day ?? DateTime(2026, 12, 1));
+  }
+}
+
+class _OfflineRangeDashboardRepository extends DashboardRepository {
+  _OfflineRangeDashboardRepository(super.ref);
+
+  @override
+  Future<List<Overview>> overviewRange({required DateTime end, int days = 7}) {
+    throw const ApiFailure(ApiFailureKind.network, 'offline');
+  }
+
+  @override
+  Future<Overview> overview({DateTime? day, bool fresh = false}) async {
+    final requested = day ?? DateTime(2026, 12, 1);
+    if (requested.day.isEven) {
+      throw const ApiFailure(ApiFailureKind.network, 'offline');
+    }
+    return _overview(requested, intake: requested.day * 100.0);
   }
 }
 
@@ -436,4 +455,45 @@ void main() {
       expect(repository.singleCalls, 0);
     },
   );
+
+  test('趋势里失败的日期保持缺失，不会被当成 0', () async {
+    final container = ProviderContainer(
+      overrides: [
+        dashboardRepositoryProvider.overrideWith(
+          (ref) => _OfflineRangeDashboardRepository(ref),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    final points = await container.read(
+      metricSeriesProvider(
+        MetricRequest(MetricKind.intake, DateTime(2026, 12, 7)),
+      ).future,
+    );
+
+    expect(points, hasLength(7));
+    expect(points[0].value, 100.0);
+    expect(points[1].value, isNull);
+    expect(points[2].value, 300.0);
+    expect(points[3].value, isNull);
+    expect(points.last.value, 700.0);
+  });
+
+  test('趋势解读忽略缺失日期，不把缺口算进平均和区间', () {
+    final day = DateTime(2026, 12, 1);
+    final points = [
+      for (var i = 0; i < 7; i++)
+        MetricPoint(
+          day: day.add(Duration(days: i)),
+          value: i == 3 ? null : 100.0,
+        ),
+    ];
+
+    final analysis = MetricAnalysis.describe(MetricKind.intake, points);
+
+    expect(analysis.body, contains('平均 100 kcal'));
+    expect(analysis.body, contains('区间 100 kcal - 100 kcal'));
+    expect(analysis.body, contains('1 天没有数据'));
+  });
 }

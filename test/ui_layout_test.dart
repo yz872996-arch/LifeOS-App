@@ -19,6 +19,7 @@ import 'package:lifeos_app/features/dashboard/presentation/overview_widgets.dart
 import 'package:lifeos_app/features/discover/presentation/discover_screen.dart';
 import 'package:lifeos_app/features/ledger/presentation/ledger_screen.dart';
 import 'package:lifeos_app/features/settings/presentation/settings_screen.dart';
+import 'package:lifeos_app/features/updates/application/update_controller.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -113,10 +114,20 @@ class _FailingRefreshController extends OverviewController {
   Future<String?> refresh({bool force = false}) async => '登录已失效，请重新登录';
 }
 
+class _FakeUpdateController extends UpdateController {
+  @override
+  Future<UpdateState> build() async => const UpdateState(
+    currentVersion: '9.9.9',
+    currentBuild: 42,
+    platform: 'windows',
+  );
+}
+
 Widget _app(Widget home, WindowsRendererStore rendererStore) {
   return ProviderScope(
     overrides: [
       sessionProvider.overrideWith(_FakeSessionController.new),
+      updateProvider.overrideWith(_FakeUpdateController.new),
       overviewProvider.overrideWith(_FakeOverviewController.new),
       overviewTrendProvider.overrideWith(
         (ref) async => List<Overview>.filled(7, _overview),
@@ -243,6 +254,7 @@ void main() {
       expect(find.text('主题与显示'), findsOneWidget);
       expect(find.text('个人目标'), findsOneWidget);
       expect(find.text('AI 与隐私'), findsOneWidget);
+      expect(find.textContaining('LifeOS 9.9.9 (42)'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 
@@ -442,6 +454,60 @@ void main() {
       const SettingsScreen(),
       const Size(320, 720),
       textScale: 1.4,
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('短屏大字体下整天编辑弹层可滚动不溢出', (tester) async {
+    tester.view.physicalSize = const Size(320, 480);
+    tester.view.devicePixelRatio = 1;
+    tester.platformDispatcher.textScaleFactorTestValue = 1.6;
+    addTearDown(() {
+      tester.view.reset();
+      tester.platformDispatcher.clearTextScaleFactorTestValue();
+    });
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          sessionProvider.overrideWith(_FakeSessionController.new),
+          overviewProvider.overrideWith(_FakeOverviewController.new),
+          windowsRendererStoreProvider.overrideWithValue(rendererStore),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.light(),
+          home: Scaffold(
+            body: Consumer(
+              builder: (context, ref, _) {
+                final ready = ref.watch(overviewProvider).value != null;
+                return TextButton(
+                  onPressed: ready
+                      ? () => openDayEditorForSelectedDay(context, ref)
+                      : null,
+                  child: const Text('打开编辑'),
+                );
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('打开编辑'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('修正这一天的数据'), findsOneWidget);
+    final sheetScrollable = find
+        .descendant(
+          of: find.byType(BottomSheet),
+          matching: find.byType(Scrollable),
+        )
+        .first;
+    await tester.scrollUntilVisible(
+      find.text('保存'),
+      120,
+      scrollable: sheetScrollable,
     );
     expect(tester.takeException(), isNull);
   });

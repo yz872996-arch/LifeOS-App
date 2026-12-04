@@ -777,90 +777,92 @@ class _MetricEditSheetState extends State<_MetricEditSheet> {
         padding: const EdgeInsets.fromLTRB(18, 10, 18, 18),
         child: SafeArea(
           top: false,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Center(
-                child: Container(
-                  width: 38,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: t.border,
-                    borderRadius: BorderRadius.circular(AppRadius.pill),
-                  ),
-                ),
-              ),
-              const SizedBox(height: AppSpacing.md),
-              Text(
-                '修改「${widget.spec.label}」',
-                style: Theme.of(context).textTheme.titleMedium
-                    ?.copyWith(fontSize: 17, fontWeight: FontWeight.w700),
-              ),
-              Text(
-                '${fmtDayHeader(widget.overview.date)} · 只改这一项',
-                style: Theme.of(context).textTheme.bodySmall
-                    ?.copyWith(color: t.textMuted),
-              ),
-              const SizedBox(height: AppSpacing.md),
-              TextField(
-                controller: _value,
-                autofocus: true,
-                keyboardType: TextInputType.numberWithOptions(
-                  decimal: !widget.spec.integer,
-                ),
-                inputFormatters: [
-                  TextInputFormatter.withFunction((oldValue, newValue) {
-                    if (newValue.text.isEmpty ||
-                        RegExp(r'^\d*(?:[.,]\d*)?$').hasMatch(newValue.text)) {
-                      return newValue;
-                    }
-                    return oldValue;
-                  }),
-                ],
-                onChanged: (_) {
-                  if (_error != null) setState(() => _error = null);
-                },
-                onSubmitted: (_) => _save(),
-                decoration: InputDecoration(
-                  labelText: widget.spec.label,
-                  suffixText: widget.spec.unit,
-                  isDense: true,
-                  errorText: _error,
-                ),
-              ),
-              const SizedBox(height: AppSpacing.sm),
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      '锁定修正（新数据入库也不覆盖）',
-                      style: Theme.of(context).textTheme.bodySmall
-                          ?.copyWith(color: t.textMuted),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Center(
+                  child: Container(
+                    width: 38,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: t.border,
+                      borderRadius: BorderRadius.circular(AppRadius.pill),
                     ),
                   ),
-                  Switch.adaptive(
-                    value: _locked,
-                    onChanged: (value) => setState(() => _locked = value),
+                ),
+                const SizedBox(height: AppSpacing.md),
+                Text(
+                  '修改「${widget.spec.label}」',
+                  style: Theme.of(context).textTheme.titleMedium
+                      ?.copyWith(fontSize: 17, fontWeight: FontWeight.w700),
+                ),
+                Text(
+                  '${fmtDayHeader(widget.overview.date)} · 只改这一项',
+                  style: Theme.of(context).textTheme.bodySmall
+                      ?.copyWith(color: t.textMuted),
+                ),
+                const SizedBox(height: AppSpacing.md),
+                TextField(
+                  controller: _value,
+                  autofocus: true,
+                  keyboardType: TextInputType.numberWithOptions(
+                    decimal: !widget.spec.integer,
                   ),
-                ],
-              ),
-              const SizedBox(height: AppSpacing.sm),
-              FilledButton(onPressed: _save, child: const Text('保存修正')),
-              if (widget.hasOverride)
+                  inputFormatters: [
+                    TextInputFormatter.withFunction((oldValue, newValue) {
+                      if (newValue.text.isEmpty ||
+                          RegExp(r'^\d*(?:[.,]\d*)?$')
+                              .hasMatch(newValue.text)) {
+                        return newValue;
+                      }
+                      return oldValue;
+                    }),
+                  ],
+                  onChanged: (_) {
+                    if (_error != null) setState(() => _error = null);
+                  },
+                  onSubmitted: (_) => _save(),
+                  decoration: InputDecoration(
+                    labelText: widget.spec.label,
+                    suffixText: widget.spec.unit,
+                    isDense: true,
+                    errorText: _error,
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.sm),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        '锁定修正（新数据入库也不覆盖）',
+                        style: Theme.of(context).textTheme.bodySmall
+                            ?.copyWith(color: t.textMuted),
+                      ),
+                    ),
+                    Switch.adaptive(
+                      value: _locked,
+                      onChanged: (value) => setState(() => _locked = value),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: AppSpacing.sm),
+                FilledButton(onPressed: _save, child: const Text('保存修正')),
+                if (widget.hasOverride)
+                  TextButton(
+                    onPressed: () => Navigator.of(context)
+                        .pop(_MetricEditOutcome.value(null, locked: _locked)),
+                    child: const Text('清除这项修正'),
+                  ),
                 TextButton(
                   onPressed: () =>
                       Navigator.of(context)
-                          .pop(_MetricEditOutcome.value(null, locked: _locked)),
-                  child: const Text('清除这项修正'),
+                          .pop(const _MetricEditOutcome.dayEditor()),
+                  child: const Text('修改一整天的数据'),
                 ),
-              TextButton(
-                onPressed: () =>
-                    Navigator.of(context)
-                        .pop(const _MetricEditOutcome.dayEditor()),
-                child: const Text('修改一整天的数据'),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -1815,111 +1817,113 @@ class _DayEditSheetState extends State<_DayEditSheet> {
         padding: const EdgeInsets.fromLTRB(18, 10, 18, 18),
         child: SafeArea(
           top: false,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Center(
-                child: Container(
-                  width: 38,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: t.border,
-                    borderRadius: BorderRadius.circular(AppRadius.pill),
-                  ),
-                ),
-              ),
-              const SizedBox(height: AppSpacing.md),
-              Text(
-                '修正这一天的数据',
-                style: Theme.of(context).textTheme.titleMedium
-                    ?.copyWith(fontSize: 17, fontWeight: FontWeight.w700),
-              ),
-              Text(
-                '${fmtDayHeader(widget.overview.date)} · 新数据入库后会自动覆盖未锁定的修正',
-                style: Theme.of(context).textTheme.bodySmall
-                    ?.copyWith(color: t.textMuted),
-              ),
-              const SizedBox(height: AppSpacing.md),
-              LayoutBuilder(
-                builder: (context, constraints) {
-                  final twoColumns = constraints.maxWidth >= 420;
-                  final fields = <Widget>[
-                    _sheetField(_intake, '摄入', 'kcal'),
-                    _sheetField(_burned, '运动消耗', 'kcal'),
-                    _sheetField(_sleep, '睡眠', '小时'),
-                    _sheetField(_water, '饮水', 'ml'),
-                  ];
-                  if (!twoColumns) {
-                    return Column(
-                      children: [
-                        for (var i = 0; i < fields.length; i++) ...[
-                          if (i > 0) const SizedBox(height: AppSpacing.sm),
-                          fields[i],
-                        ],
-                      ],
-                    );
-                  }
-                  return Column(
-                    children: [
-                      Row(
-                        children: [
-                          Expanded(child: fields[0]),
-                          const SizedBox(width: AppSpacing.sm),
-                          Expanded(child: fields[1]),
-                        ],
-                      ),
-                      const SizedBox(height: AppSpacing.sm),
-                      Row(
-                        children: [
-                          Expanded(child: fields[2]),
-                          const SizedBox(width: AppSpacing.sm),
-                          Expanded(child: fields[3]),
-                        ],
-                      ),
-                    ],
-                  );
-                },
-              ),
-              const SizedBox(height: AppSpacing.sm),
-              if (_validationError != null) ...[
-                Text(
-                  _validationError!,
-                  style: Theme.of(context).textTheme.bodySmall
-                      ?.copyWith(color: t.danger),
-                ),
-                const SizedBox(height: AppSpacing.xs),
-              ],
-              Row(
-                children: [
-                  Icon(
-                    _locked ? Icons.lock_rounded : Icons.lock_open_rounded,
-                    size: 17,
-                    color: _locked ? t.accent : t.textMuted,
-                  ),
-                  const SizedBox(width: AppSpacing.xs),
-                  Expanded(
-                    child: Text(
-                      '锁定修正',
-                      style: Theme.of(context).textTheme.bodyMedium
-                          ?.copyWith(fontWeight: FontWeight.w600),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Center(
+                  child: Container(
+                    width: 38,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: t.border,
+                      borderRadius: BorderRadius.circular(AppRadius.pill),
                     ),
                   ),
-                  Switch.adaptive(
-                    value: _locked,
-                    onChanged: (value) => setState(() => _locked = value),
+                ),
+                const SizedBox(height: AppSpacing.md),
+                Text(
+                  '修正这一天的数据',
+                  style: Theme.of(context).textTheme.titleMedium
+                      ?.copyWith(fontSize: 17, fontWeight: FontWeight.w700),
+                ),
+                Text(
+                  '${fmtDayHeader(widget.overview.date)} · 新数据入库后会自动覆盖未锁定的修正',
+                  style: Theme.of(context).textTheme.bodySmall
+                      ?.copyWith(color: t.textMuted),
+                ),
+                const SizedBox(height: AppSpacing.md),
+                LayoutBuilder(
+                  builder: (context, constraints) {
+                    final twoColumns = constraints.maxWidth >= 420;
+                    final fields = <Widget>[
+                      _sheetField(_intake, '摄入', 'kcal'),
+                      _sheetField(_burned, '运动消耗', 'kcal'),
+                      _sheetField(_sleep, '睡眠', '小时'),
+                      _sheetField(_water, '饮水', 'ml'),
+                    ];
+                    if (!twoColumns) {
+                      return Column(
+                        children: [
+                          for (var i = 0; i < fields.length; i++) ...[
+                            if (i > 0) const SizedBox(height: AppSpacing.sm),
+                            fields[i],
+                          ],
+                        ],
+                      );
+                    }
+                    return Column(
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(child: fields[0]),
+                            const SizedBox(width: AppSpacing.sm),
+                            Expanded(child: fields[1]),
+                          ],
+                        ),
+                        const SizedBox(height: AppSpacing.sm),
+                        Row(
+                          children: [
+                            Expanded(child: fields[2]),
+                            const SizedBox(width: AppSpacing.sm),
+                            Expanded(child: fields[3]),
+                          ],
+                        ),
+                      ],
+                    );
+                  },
+                ),
+                const SizedBox(height: AppSpacing.sm),
+                if (_validationError != null) ...[
+                  Text(
+                    _validationError!,
+                    style: Theme.of(context).textTheme.bodySmall
+                        ?.copyWith(color: t.danger),
                   ),
+                  const SizedBox(height: AppSpacing.xs),
                 ],
-              ),
-              const SizedBox(height: AppSpacing.xs),
-              Row(
-                children: [
-                  TextButton(onPressed: _clear, child: const Text('清除修正')),
-                  const Spacer(),
-                  FilledButton(onPressed: _submit, child: const Text('保存')),
-                ],
-              ),
-            ],
+                Row(
+                  children: [
+                    Icon(
+                      _locked ? Icons.lock_rounded : Icons.lock_open_rounded,
+                      size: 17,
+                      color: _locked ? t.accent : t.textMuted,
+                    ),
+                    const SizedBox(width: AppSpacing.xs),
+                    Expanded(
+                      child: Text(
+                        '锁定修正',
+                        style: Theme.of(context).textTheme.bodyMedium
+                            ?.copyWith(fontWeight: FontWeight.w600),
+                      ),
+                    ),
+                    Switch.adaptive(
+                      value: _locked,
+                      onChanged: (value) => setState(() => _locked = value),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: AppSpacing.xs),
+                Row(
+                  children: [
+                    TextButton(onPressed: _clear, child: const Text('清除修正')),
+                    const Spacer(),
+                    FilledButton(onPressed: _submit, child: const Text('保存')),
+                  ],
+                ),
+              ],
+            ),
           ),
         ),
       ),

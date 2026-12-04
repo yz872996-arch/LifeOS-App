@@ -81,35 +81,6 @@ class Overview {
       energy.intake == 0 &&
       waterMl == 0;
 
-  /// 趋势图里某天请求失败时的占位，避免整页报错。
-  factory Overview.empty(DateTime day) {
-    final date = DateTime(day.year, day.month, day.day);
-    return Overview(
-      date: date,
-      isToday: false,
-      previousDate: date.subtract(const Duration(days: 1)),
-      nextDate: date.add(const Duration(days: 1)),
-      energy: const Energy(
-        bmr: null,
-        tdee: null,
-        targetKcal: null,
-        intake: 0,
-        burned: 0,
-        remainingKcal: null,
-        spent: 0,
-        profileReady: false,
-      ),
-      sleep: const SleepSummary(hours: null, wakeTime: null),
-      meals: const [],
-      waterMl: 0,
-      workouts: const [],
-      expenses: const [],
-      money: const MoneySummary(spentToday: 0, spentMonth: 0),
-      metrics: const [],
-      vitals: const Vitals(),
-    );
-  }
-
   factory Overview.fromJson(Map<String, dynamic> json) {
     final energyJson = json['energy'] is Map
         ? Map<String, dynamic>.from(json['energy'] as Map)

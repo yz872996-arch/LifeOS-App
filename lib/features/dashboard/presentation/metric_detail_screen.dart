@@ -92,17 +92,21 @@ extension MetricKindX on MetricKind {
     MetricKind.weight => t.text,
   };
 
-  double valueOf(Overview overview) => switch (this) {
-    MetricKind.intake => overview.energy.intake,
-    MetricKind.burned => overview.energy.burned,
-    MetricKind.sleep => overview.sleep.hours ?? 0,
-    MetricKind.water => overview.waterMl.toDouble(),
-    MetricKind.spend => overview.money.spentToday,
-    MetricKind.steps => _overviewMetric(overview, 'steps'),
-    MetricKind.restingHr => _overviewMetric(overview, 'resting_hr'),
-    MetricKind.hrv => _overviewMetric(overview, 'hrv'),
-    MetricKind.weight => _overviewMetric(overview, 'weight_kg'),
-  };
+  /// 缺失或请求失败的那一天返回 null，避免把"没拿到数据"画成 0。
+  double? valueOf(Overview? overview) {
+    if (overview == null) return null;
+    return switch (this) {
+      MetricKind.intake => overview.energy.intake,
+      MetricKind.burned => overview.energy.burned,
+      MetricKind.sleep => overview.sleep.hours,
+      MetricKind.water => overview.waterMl.toDouble(),
+      MetricKind.spend => overview.money.spentToday,
+      MetricKind.steps => _overviewMetric(overview, 'steps'),
+      MetricKind.restingHr => _overviewMetric(overview, 'resting_hr'),
+      MetricKind.hrv => _overviewMetric(overview, 'hrv'),
+      MetricKind.weight => _overviewMetric(overview, 'weight_kg'),
+    };
+  }
 
   String format(double value) => switch (this) {
     MetricKind.sleep => '${fmtNumber(value, fraction: 1)} $unit',
@@ -116,18 +120,18 @@ extension MetricKindX on MetricKind {
   };
 }
 
-double _overviewMetric(Overview overview, String key) {
+double? _overviewMetric(Overview overview, String key) {
   for (final metric in overview.metrics) {
-    if (metric.key == key) return metric.value ?? 0;
+    if (metric.key == key) return metric.value;
   }
-  return 0;
+  return null;
 }
 
 class MetricPoint {
   const MetricPoint({required this.day, required this.value});
 
   final DateTime day;
-  final double value;
+  final double? value;
 }
 
 /// 详情页请求：指标 + 以哪一天作为趋势终点。
@@ -165,7 +169,7 @@ final metricSeriesProvider = FutureProvider.autoDispose
       ];
     });
 
-Future<List<Overview>> _loadTrendSeries(
+Future<List<Overview?>> _loadTrendSeries(
   Ref ref,
   DashboardRepository repository,
   DateTime end,
@@ -184,7 +188,7 @@ Future<List<Overview>> _loadTrendSeries(
   }
 }
 
-Future<Overview> _loadTrendDay(
+Future<Overview?> _loadTrendDay(
   Ref ref,
   DashboardRepository repository,
   DateTime day,
@@ -196,7 +200,7 @@ Future<Overview> _loadTrendDay(
       await reportUnauthorized(ref, failure);
       rethrow;
     }
-    return Overview.empty(day);
+    return null;
   }
 }
 
@@ -208,37 +212,51 @@ class MetricAnalysis {
   final String body;
 
   static MetricAnalysis describe(MetricKind kind, List<MetricPoint> points) {
-    if (points.isEmpty) {
+    final recorded = [
+      for (final point in points)
+        if (point.value != null) point,
+    ];
+    if (recorded.isEmpty) {
       return const MetricAnalysis(headline: '暂无数据', body: '最近 7 天还没有记录。');
     }
-    final values = points.map((item) => item.value).toList(growable: false);
+    final values = [for (final point in recorded) point.value!];
     final total = values.fold<double>(0, (sum, value) => sum + value);
     final average = total / values.length;
     final maxValue = values.reduce(math.max);
     final minValue = values.reduce(math.min);
-    final maxIndex = values.indexOf(maxValue);
-    final today = values.last;
-    final yesterday = values.length > 1 ? values[values.length - 2] : null;
-    final delta = yesterday == null ? 0.0 : today - yesterday;
-    final trend = delta.abs() < average * 0.08
-        ? '和昨天基本持平'
+    final maxPoint = recorded[values.indexOf(maxValue)];
+    final latest = recorded.last;
+    final previous = recorded.length > 1 ? recorded[recorded.length - 2] : null;
+    final delta = previous == null ? 0.0 : latest.value! - previous.value!;
+    final gapDays = previous == null
+        ? 0
+        : latest.day.difference(previous.day).inDays;
+    // 中间有缺口时"昨天"并不准确，用"上次记录"避免误导。
+    final tailMissing = points.last.value == null;
+    final compareWord = !tailMissing && gapDays == 1 ? '昨天' : '上次记录';
+    final trend = previous == null
+        ? '近 7 天只有一天有记录'
+        : delta.abs() < math.max(average.abs() * 0.08, 1e-9)
+        ? '和$compareWord基本持平'
         : delta > 0
-        ? '比昨天高 ${kind.format(delta.abs())}'
-        : '比昨天低 ${kind.format(delta.abs())}';
+        ? '比$compareWord高 ${kind.format(delta.abs())}'
+        : '比$compareWord低 ${kind.format(delta.abs())}';
     final compareAverage = average == 0
-        ? '近 7 天几乎没有记录'
-        : today > average * 1.15
-        ? '高于 7 天平均 ${kind.format(today - average)}'
-        : today < average * 0.85
-        ? '低于 7 天平均 ${kind.format(average - today)}'
-        : '接近 7 天平均';
-    final peak =
-        '${_weekday(points[maxIndex].day)}最高，为 ${kind.format(maxValue)}';
+        ? '记录值都是 0'
+        : latest.value! > average * 1.15
+        ? '最近一次高于 7 天平均 ${kind.format(latest.value! - average)}'
+        : latest.value! < average * 0.85
+        ? '最近一次低于 7 天平均 ${kind.format(average - latest.value!)}'
+        : '最近一次接近 7 天平均';
+    final missing = points.length - recorded.length;
+    final missingNote = missing == 0 ? '' : '，其中 $missing 天没有数据';
+    final peak = '${_weekday(maxPoint.day)}最高，为 ${kind.format(maxValue)}';
     return MetricAnalysis(
       headline: '$trend，$compareAverage',
       body:
           '近 7 天平均 ${kind.format(average)}，'
-          '区间 ${kind.format(minValue)} - ${kind.format(maxValue)}，$peak。',
+          '区间 ${kind.format(minValue)} - ${kind.format(maxValue)}'
+          '$missingNote，$peak。',
     );
   }
 }
@@ -282,7 +300,11 @@ Future<MetricAnalysis?> _requestInsight(
   MetricKind kind,
   List<MetricPoint> series,
 ) async {
-  if (series.isEmpty) return null;
+  final recorded = [
+    for (final point in series)
+      if (point.value != null) point,
+  ];
+  if (recorded.isEmpty) return null;
   try {
     final json = await ref
         .read(apiClientProvider)
@@ -292,9 +314,9 @@ Future<MetricAnalysis?> _requestInsight(
             'metric': kind.label,
             'metric_key': kind.metricKey,
             'unit': kind.unit,
-            'day': fmtIsoDay(series.last.day),
+            'day': fmtIsoDay(recorded.last.day),
             'points': [
-              for (final point in series)
+              for (final point in recorded)
                 {'day': fmtIsoDay(point.day), 'value': point.value},
             ],
           },
@@ -1002,13 +1024,16 @@ class _DetailBody extends ConsumerWidget {
     final t = context.tokens;
     final kind = request.kind;
     final color = kind.color(t);
-    final values = points.map((item) => item.value).toList(growable: false);
-    final today = values.isEmpty ? 0.0 : values.last;
+    final values = [
+      for (final point in points)
+        if (point.value != null) point.value!,
+    ];
+    final today = points.isEmpty ? null : points.last.value;
     final average = values.isEmpty
-        ? 0.0
+        ? null
         : values.fold<double>(0, (sum, value) => sum + value) / values.length;
-    final peak = values.isEmpty ? 0.0 : values.reduce(math.max);
-    final low = values.isEmpty ? 0.0 : values.reduce(math.min);
+    final peak = values.isEmpty ? null : values.reduce(math.max);
+    final low = values.isEmpty ? null : values.reduce(math.min);
     final local = MetricAnalysis.describe(kind, points);
     final ai = ref.watch(metricInsightProvider(request));
 
@@ -1020,8 +1045,10 @@ class _DetailBody extends ConsumerWidget {
           child: _MetricHeroCard(
             kind: kind,
             day: request.day,
-            valueText: kind.format(today),
-            rightLabel: '7 天平均 ${kind.format(average)}',
+            valueText: today == null ? '—' : kind.format(today),
+            rightLabel: average == null
+                ? '近 7 天暂无记录'
+                : '7 天平均 ${kind.format(average)}',
           ),
         ),
         const SizedBox(height: AppSpacing.md),
@@ -1051,15 +1078,24 @@ class _DetailBody extends ConsumerWidget {
           child: Row(
             children: [
               Expanded(
-                child: _SummaryBox(label: '平均', value: kind.format(average)),
+                child: _SummaryBox(
+                  label: '平均',
+                  value: average == null ? '—' : kind.format(average),
+                ),
               ),
               const SizedBox(width: AppSpacing.sm),
               Expanded(
-                child: _SummaryBox(label: '最高', value: kind.format(peak)),
+                child: _SummaryBox(
+                  label: '最高',
+                  value: peak == null ? '—' : kind.format(peak),
+                ),
               ),
               const SizedBox(width: AppSpacing.sm),
               Expanded(
-                child: _SummaryBox(label: '最低', value: kind.format(low)),
+                child: _SummaryBox(
+                  label: '最低',
+                  value: low == null ? '—' : kind.format(low),
+                ),
               ),
             ],
           ),
@@ -1246,7 +1282,7 @@ class _TrendChart extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    if (points.isEmpty) {
+    if (points.isEmpty || points.every((point) => point.value == null)) {
       return Padding(
         padding: const EdgeInsets.symmetric(vertical: 28),
         child: Text(
@@ -1302,14 +1338,17 @@ class _TrendChartPainter extends CustomPainter {
     required this.grid,
   });
 
-  final List<double> values;
+  final List<double?> values;
   final Color color;
   final Color grid;
 
   @override
   void paint(Canvas canvas, Size size) {
     if (values.isEmpty) return;
-    final maxValue = math.max(values.reduce(math.max), 1);
+    final recorded = values.whereType<double>().toList(growable: false);
+    final maxValue = recorded.isEmpty
+        ? 1.0
+        : math.max(recorded.reduce(math.max), 1.0);
     final barWidth = size.width / (values.length * 1.9);
     final gap = (size.width - barWidth * values.length) / (values.length + 1);
 
@@ -1322,9 +1361,22 @@ class _TrendChartPainter extends CustomPainter {
     }
 
     for (var i = 0; i < values.length; i++) {
-      final ratio = (values[i] / maxValue).clamp(0.0, 1.0);
-      final height = math.max(size.height * ratio, values[i] > 0 ? 4.0 : 2.0);
       final left = gap + i * (barWidth + gap);
+      final value = values[i];
+      if (value == null) {
+        // 没有数据的日期画一条极淡的基线，和真实的 0 区分开。
+        final placeholder = RRect.fromRectAndRadius(
+          Rect.fromLTWH(left, size.height - 2, barWidth, 2),
+          Radius.circular(barWidth / 2),
+        );
+        canvas.drawRRect(
+          placeholder,
+          Paint()..color = grid.withValues(alpha: 0.9),
+        );
+        continue;
+      }
+      final ratio = (value / maxValue).clamp(0.0, 1.0);
+      final height = math.max(size.height * ratio, value > 0 ? 4.0 : 2.0);
       final rect = RRect.fromRectAndRadius(
         Rect.fromLTWH(left, size.height - height, barWidth, height),
         Radius.circular(barWidth / 2),
