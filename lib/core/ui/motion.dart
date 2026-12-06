@@ -423,12 +423,23 @@ class _SectionPageMotion extends StatelessWidget {
             ? 0.045 * direction * (1 - travel)
             : -0.012 * direction * travel;
         final dy = incoming ? 0.004 * (1 - travel) : 0.0;
-        return Opacity(
+        final content = Opacity(
           opacity: fade.clamp(0.0, 1.0),
           child: FractionalTranslation(
             translation: Offset(dx, dy),
             child: child,
           ),
+        );
+        // iOS 版多加一层轻微缩放，抄的是 GSAP "power3 + scale settle" 的手感：
+        // 新页从 96.8% 弹到原尺寸，旧页退到 98.2%，避免单纯平移的生硬。
+        if (Theme.of(context).platform != TargetPlatform.iOS) return content;
+        final scale = incoming
+            ? 0.968 + 0.032 * travel
+            : 1 - 0.018 * travel;
+        return Transform.scale(
+          scale: scale.clamp(0.0, 1.0),
+          alignment: Alignment.topCenter,
+          child: content,
         );
       },
     );

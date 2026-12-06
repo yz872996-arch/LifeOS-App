@@ -5,7 +5,7 @@ import '../theme/app_theme.dart';
 import 'ambient_background.dart';
 import 'motion.dart';
 
-export 'ambient_background.dart' show AmbientBackdrop;
+export 'ambient_background.dart' show AmbientBackdrop, LiquidGlassHost;
 
 class LiquidGlass extends StatelessWidget {
   const LiquidGlass({

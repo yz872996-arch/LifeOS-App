@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/auth/token_store.dart';
 import '../core/theme/app_theme.dart';
+import '../core/ui/lifeos_liquid_background.dart';
 import '../core/ui/liquid_glass.dart';
 import '../core/ui/motion.dart';
 import '../features/auth/application/session.dart';
@@ -152,8 +153,23 @@ class _LifeOsAppState extends ConsumerState<LifeOsApp>
       routerConfig: ref.watch(routerProvider),
       // No stretch or glow on edge drags; Android matches the desktop feel.
       scrollBehavior: const LifeScrollBehavior(),
-      builder: (context, child) =>
-          AmbientBackdrop(child: child ?? const SizedBox.shrink()),
+      builder: (context, child) {
+        final app = child ?? const SizedBox.shrink();
+        if (Theme.of(context).platform == TargetPlatform.iOS) {
+          // iOS 用 FragmentProgram 液态背景；LiquidGlassHost 仍要保留，
+          // 卡片才会走真实的折射镜片而不是降级的 Lite 表面。
+          return LiquidGlassHost(
+            child: LifeOSLiquidBackground(
+              brightness: Theme.of(context).brightness,
+              motionIntensity: MediaQuery.disableAnimationsOf(context)
+                  ? 0
+                  : 1,
+              child: app,
+            ),
+          );
+        }
+        return AmbientBackdrop(child: app);
+      },
       locale: const Locale('zh', 'CN'),
       supportedLocales: const [Locale('zh', 'CN'), Locale('en')],
       localizationsDelegates: GlobalMaterialLocalizations.delegates,

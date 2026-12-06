@@ -1,5 +1,5 @@
 import 'dart:async';
-import 'dart:ui' show lerpDouble;
+import 'dart:ui' show ImageFilter, lerpDouble;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -76,20 +76,35 @@ class AppFrame extends ConsumerWidget {
 
   /// Top space a page reserves so its first item starts below the floating
   /// bar, while scrolled content still passes underneath it.
-  static double topInset(BuildContext context) =>
-      MediaQuery.viewPaddingOf(context).top +
-      _topSafeGap +
-      topBarHeight +
-      AppSpacing.sm;
+  static double topInset(BuildContext context) {
+    final padding = MediaQuery.viewPaddingOf(context);
+    if (_isIOS(context)) {
+      // iOS：状态栏 + 灵动岛安全区 + 44pt 悬浮导航栏 + 呼吸间距。
+      return padding.top + 52 + AppSpacing.lg;
+    }
+    return padding.top + _topSafeGap + topBarHeight + AppSpacing.sm;
+  }
 
   /// Bottom space for the dock, so content can scroll under it.
-  static double bottomInset(BuildContext context) =>
-      MediaQuery.viewPaddingOf(context).bottom + 10 + 64 + AppSpacing.md;
+  static double bottomInset(BuildContext context) {
+    final padding = MediaQuery.viewPaddingOf(context);
+    if (_isIOS(context)) {
+      // iOS：49pt 标签栏 + Home 指示条 + 呼吸间距。
+      return padding.bottom + 56 + AppSpacing.lg;
+    }
+    return padding.bottom + 10 + 64 + AppSpacing.md;
+  }
+
+  static bool _isIOS(BuildContext context) =>
+      Theme.of(context).platform == TargetPlatform.iOS;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final session = ref.watch(sessionProvider).value;
     final user = session?.user;
+    if (_isIOS(context)) {
+      return _buildIos(context, userName: user?.displayName, avatar: user?.avatar);
+    }
     final wide = MediaQuery.sizeOf(context).width >= AppBreakpoints.desktop;
     final horizontal = wide ? AppSpacing.lg : AppSpacing.md;
 
@@ -144,6 +159,425 @@ class AppFrame extends ConsumerWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  /// iOS 版外壳：顶部导航栏紧贴灵动岛下方，底部是原生样式的标签栏。
+  Widget _buildIos(
+    BuildContext context, {
+    String? userName,
+    String? avatar,
+  }) {
+    return Scaffold(
+      backgroundColor: Colors.transparent,
+      body: Stack(
+        children: [
+          Positioned.fill(child: child),
+          Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            child: _IosTopBar(
+              section: section,
+              title: title,
+              subtitle: subtitle,
+              userName: userName,
+              avatar: avatar,
+              actions: actions,
+              onSectionSelected: onSectionSelected,
+            ),
+          ),
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 0,
+            child: _IosTabBar(
+              section: section,
+              onSectionSelected: onSectionSelected,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 顶部导航栏。状态栏与灵动岛区域完全留空，内容只在安全区下方绘制。
+class _IosTopBar extends StatelessWidget {
+  const _IosTopBar({
+    required this.section,
+    required this.title,
+    required this.subtitle,
+    required this.userName,
+    required this.avatar,
+    required this.actions,
+    required this.onSectionSelected,
+  });
+
+  final AppSection section;
+  final String title;
+  final String? subtitle;
+  final String? userName;
+  final String? avatar;
+  final List<FrameAction> actions;
+  final ValueChanged<AppSection>? onSectionSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final textColor = dark ? Colors.white : Colors.black;
+    final topPadding = MediaQuery.viewPaddingOf(context).top;
+    final reducedMotion = MediaQuery.disableAnimationsOf(context);
+    return Stack(
+      children: [
+        // 无边界模糊：模糊层用渐变遮罩从顶部实到最底部完全透明，
+        // 所以看不到任何横线，内容滚上来时自然化开。
+        Positioned(
+          top: 0,
+          left: 0,
+          right: 0,
+          child: IgnorePointer(
+            child: SizedBox(
+              height: topPadding + 76,
+              child: ShaderMask(
+                blendMode: BlendMode.dstIn,
+                shaderCallback: (bounds) => const LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [Colors.white, Colors.white, Colors.transparent],
+                  stops: [0.0, 0.62, 1.0],
+                ).createShader(bounds),
+                child: reducedMotion
+                    ? const SizedBox.expand()
+                    : BackdropFilter(
+                        filter: ImageFilter.blur(sigmaX: 22, sigmaY: 22),
+                        child: const SizedBox.expand(),
+                      ),
+              ),
+            ),
+          ),
+        ),
+        SafeArea(
+          bottom: false,
+          minimum: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+          child: SizedBox(
+            height: 52,
+            child: Row(
+              children: [
+                _IosCircleButton(
+                  userName: userName,
+                  avatar: avatar,
+                  onTap: () => onSectionSelected?.call(AppSection.settings),
+                ),
+                Expanded(
+                  child: _IosTitleButton(
+                    title: title,
+                    subtitle: subtitle,
+                    color: textColor,
+                    onTap: () => _showSectionSwitcher(context),
+                  ),
+                ),
+                _IosActionPill(actions: actions, color: textColor),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Future<void> _showSectionSwitcher(BuildContext context) async {
+    final picked = await showModalBottomSheet<AppSection>(
+      context: context,
+      useRootNavigator: true,
+      backgroundColor: Colors.transparent,
+      builder: (context) => _IosSectionSheet(current: section),
+    );
+    if (picked == null || picked == section) return;
+    onSectionSelected?.call(picked);
+  }
+}
+
+/// 左侧圆形玻璃按钮，里面放头像。
+class _IosCircleButton extends StatelessWidget {
+  const _IosCircleButton({
+    required this.userName,
+    required this.avatar,
+    required this.onTap,
+  });
+
+  final String? userName;
+  final String? avatar;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: 52,
+      height: 52,
+      child: Material(
+        color: Colors.transparent,
+        shape: const CircleBorder(),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: LiquidGlass(
+            borderRadius: BorderRadius.circular(26),
+            strong: true,
+            blur: 0.8,
+            child: Center(
+              child: userName == null
+                  ? const Icon(Icons.menu_rounded, size: 22)
+                  : UserAvatar(
+                      name: userName!,
+                      avatar: avatar ?? '',
+                      size: 32,
+                    ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 中间标题 + 下拉箭头，点开栏目切换。
+class _IosTitleButton extends StatelessWidget {
+  const _IosTitleButton({
+    required this.title,
+    required this.subtitle,
+    required this.color,
+    required this.onTap,
+  });
+
+  final String title;
+  final String? subtitle;
+  final Color color;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Flexible(
+                child: Text(
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 21,
+                    fontWeight: FontWeight.w600,
+                    color: color,
+                    letterSpacing: -0.5,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 4),
+              Icon(
+                Icons.keyboard_arrow_down_rounded,
+                size: 20,
+                color: color.withValues(alpha: 0.45),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 右侧胶囊：把当前栏目最多两个动作装进去。
+class _IosActionPill extends StatelessWidget {
+  const _IosActionPill({required this.actions, required this.color});
+
+  final List<FrameAction> actions;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    final shown = actions.take(2).toList(growable: false);
+    if (shown.isEmpty) return const SizedBox(width: 52, height: 52);
+    return LiquidGlass(
+      borderRadius: BorderRadius.circular(26),
+      strong: true,
+      blur: 0.8,
+      child: SizedBox(
+        height: 52,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const SizedBox(width: 4),
+            for (final action in shown)
+              IconButton(
+                tooltip: action.tooltip,
+                onPressed: action.onPressed,
+                icon: Icon(action.icon, size: 21, color: color),
+                visualDensity: VisualDensity.compact,
+              ),
+            const SizedBox(width: 4),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// 栏目切换面板。
+class _IosSectionSheet extends StatelessWidget {
+  const _IosSectionSheet({required this.current});
+
+  final AppSection current;
+
+  @override
+  Widget build(BuildContext context) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final tint = dark ? const Color(0xFF0A84FF) : const Color(0xFF007AFF);
+    final text = dark ? Colors.white : Colors.black;
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+        child: LiquidGlass(
+          borderRadius: BorderRadius.circular(28),
+          strong: true,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (final item in AppSection.values)
+                InkWell(
+                  borderRadius: BorderRadius.circular(14),
+                  onTap: () => Navigator.of(context).pop(item),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 18,
+                      vertical: 14,
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(item.icon, size: 20, color: text),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Text(
+                            item.label,
+                            style: TextStyle(
+                              fontSize: 16,
+                              color: text,
+                              fontWeight: item == current
+                                  ? FontWeight.w600
+                                  : FontWeight.w400,
+                            ),
+                          ),
+                        ),
+                        if (item == current)
+                          Icon(Icons.check_rounded, size: 19, color: tint),
+                      ],
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// iOS 26 悬浮玻璃标签栏：胶囊形玻璃浮在内容之上。
+class _IosTabBar extends StatelessWidget {
+  const _IosTabBar({required this.section, this.onSectionSelected});
+
+  final AppSection section;
+  final ValueChanged<AppSection>? onSectionSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final tint = dark ? const Color(0xFF0A84FF) : const Color(0xFF007AFF);
+    final inactive = dark
+        ? const Color(0xFF8E8E93)
+        : const Color(0xFF8E8E93);
+    return SafeArea(
+      top: false,
+      minimum: const EdgeInsets.fromLTRB(12, 0, 12, 6),
+      child: LiquidGlass(
+        borderRadius: BorderRadius.circular(30),
+        strong: true,
+        blur: 0.8,
+        child: SizedBox(
+          height: 56,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            child: Row(
+              children: [
+                for (final item in AppSection.values)
+                  Expanded(
+                    child: _IosTabItem(
+                      item: item,
+                      selected: item == section,
+                      tint: tint,
+                      inactive: inactive,
+                      onTap: item == section
+                          ? null
+                          : () => onSectionSelected?.call(item),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _IosTabItem extends StatelessWidget {
+  const _IosTabItem({
+    required this.item,
+    required this.selected,
+    required this.tint,
+    required this.inactive,
+    required this.onTap,
+  });
+
+  final AppSection item;
+  final bool selected;
+  final Color tint;
+  final Color inactive;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = selected ? tint : inactive;
+    return Semantics(
+      selected: selected,
+      button: true,
+      label: item.label,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(item.icon, size: 22, color: color),
+            const SizedBox(height: 1),
+            Text(
+              item.label,
+              style: TextStyle(
+                fontSize: 10,
+                fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                color: color,
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

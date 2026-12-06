@@ -19,6 +19,7 @@ import '../application/day_override.dart';
 import '../application/overview_controller.dart';
 import '../data/dashboard_repository.dart';
 import '../domain/overview.dart';
+import 'ios/ios_overview.dart';
 import 'overview_widgets.dart';
 import 'today_energy_card.dart';
 
@@ -30,6 +31,9 @@ class OverviewScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    if (Theme.of(context).platform == TargetPlatform.iOS) {
+      return const IosOverviewScreen();
+    }
     final session = ref.watch(sessionProvider).value;
     final overviewAsync = ref.watch(effectiveOverviewProvider);
     final refreshing = ref.watch(overviewRefreshingProvider);
