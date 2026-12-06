@@ -29,6 +29,7 @@ class _LifeOsAppState extends ConsumerState<LifeOsApp>
     with WidgetsBindingObserver {
   DateTime _observedDay = _dayOnly(DateTime.now());
   DateTime? _lastOverviewRefreshAt;
+  final List<Timer> _settleTimers = [];
 
   @override
   void initState() {
@@ -45,6 +46,9 @@ class _LifeOsAppState extends ConsumerState<LifeOsApp>
 
   @override
   void dispose() {
+    for (final timer in _settleTimers) {
+      timer.cancel();
+    }
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -83,12 +87,44 @@ class _LifeOsAppState extends ConsumerState<LifeOsApp>
       _lastOverviewRefreshAt = DateTime.now();
       _refreshOverview(force: true);
     }
+    if (!mounted) return;
+    if (shouldRefresh) _scheduleSettleRefreshes();
+  }
+
+  /// 打开 App 时，快捷指令/Marrow 往往在几百毫秒到几秒后才把新数据推上来。
+  /// 首轮刷新容易正好早于这次推送，所以再补两次轻量刷新接住它。
+  void _scheduleSettleRefreshes() {
+    if (!mounted) return;
+    for (final timer in _settleTimers) {
+      timer.cancel();
+    }
+    _settleTimers
+      ..clear()
+      ..addAll([
+        // 快捷指令读取健康数据通常 1-3 秒，慢的时候会到十几秒。
+        Timer(const Duration(seconds: 3), _settleRefresh),
+        Timer(const Duration(seconds: 9), _settleRefresh),
+        Timer(const Duration(seconds: 20), _settleRefresh),
+      ]);
+  }
+
+  void _settleRefresh() {
+    if (!mounted) return;
+    final session = ref.read(sessionProvider).value;
+    if (session?.signedIn != true) return;
+    // 用户正在看历史日期时不要用今天的数据打扰。
+    if (ref.read(selectedDayProvider) != null) return;
+    _refreshOverview();
   }
 
   void _refreshOverview({bool force = false}) {
     final session = ref.read(sessionProvider).value;
     if (session?.signedIn != true) return;
-    unawaited(ref.read(overviewProvider.notifier).refresh(force: force));
+    unawaited(
+      ref
+          .read(overviewProvider.notifier)
+          .refresh(force: force, background: true),
+    );
   }
 
   @override

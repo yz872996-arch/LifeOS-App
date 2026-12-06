@@ -7,7 +7,9 @@ import 'package:lifeos_app/core/api/api_failure.dart';
 import 'package:lifeos_app/core/auth/token_store.dart';
 import 'package:lifeos_app/core/ui/error_text.dart';
 import 'package:lifeos_app/core/ui/format.dart';
+import 'package:lifeos_app/features/auth/application/session.dart';
 import 'package:lifeos_app/features/auth/data/auth_repository.dart';
+import 'package:lifeos_app/features/auth/domain/user_profile.dart';
 import 'package:lifeos_app/features/dashboard/application/day_override.dart';
 import 'package:lifeos_app/features/dashboard/application/overview_controller.dart';
 import 'package:lifeos_app/features/dashboard/data/dashboard_repository.dart';
@@ -154,6 +156,35 @@ class _OfflineRangeDashboardRepository extends DashboardRepository {
       throw const ApiFailure(ApiFailureKind.network, 'offline');
     }
     return _overview(requested, intake: requested.day * 100.0);
+  }
+}
+
+class _SignedInSessionController extends SessionController {
+  @override
+  Future<SessionState> build() async => const SessionState.signedIn(
+    UserProfile(
+      id: 'u1',
+      username: 'tester',
+      displayName: '测试',
+      avatar: '',
+      role: 'owner',
+      familyId: 'f1',
+      familyName: '测试家庭',
+    ),
+  );
+}
+
+/// 始终有缓存、但网络请求永远超时：模拟“隧道抖动但页面还有旧数据”。
+class _CachedButOfflineRepository extends DashboardRepository {
+  _CachedButOfflineRepository(super.ref);
+
+  @override
+  Overview? cachedOverviewNow({DateTime? day}) =>
+      _overview(day ?? DateTime(2026, 12, 5));
+
+  @override
+  Future<Overview> overview({DateTime? day, bool fresh = false}) async {
+    throw const ApiFailure(ApiFailureKind.timeout, '连接超时，请检查服务器地址和网络');
   }
 }
 
@@ -495,5 +526,33 @@ void main() {
     expect(analysis.body, contains('平均 100 kcal'));
     expect(analysis.body, contains('区间 100 kcal - 100 kcal'));
     expect(analysis.body, contains('1 天没有数据'));
+  });
+
+  test('后台刷新前两次超时保持安静，第三次才提示离线', () async {
+    final container = ProviderContainer(
+      overrides: [
+        sessionProvider.overrideWith(_SignedInSessionController.new),
+        dashboardRepositoryProvider.overrideWith(
+          (ref) => _CachedButOfflineRepository(ref),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    await container.read(sessionProvider.future);
+    // 有缓存：首屏立刻有数据，后台那次失败只累计，不弹提示。
+    await container.read(overviewProvider.future);
+    await pumpEventQueue();
+    expect(container.read(sessionProvider).value?.offline, isFalse);
+
+    await container
+        .read(overviewProvider.notifier)
+        .refresh(force: true, background: true);
+    expect(container.read(sessionProvider).value?.offline, isFalse);
+
+    await container
+        .read(overviewProvider.notifier)
+        .refresh(force: true, background: true);
+    expect(container.read(sessionProvider).value?.offline, isTrue);
   });
 }

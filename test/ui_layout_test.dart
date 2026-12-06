@@ -103,7 +103,10 @@ class _FakeOverviewController extends OverviewController {
   Future<Overview> build() async => _overview;
 
   @override
-  Future<String?> refresh({bool force = false}) async => null;
+  Future<String?> refresh({
+    bool force = false,
+    bool background = false,
+  }) async => null;
 }
 
 class _FailingRefreshController extends OverviewController {
@@ -111,7 +114,10 @@ class _FailingRefreshController extends OverviewController {
   Future<Overview> build() async => _overview;
 
   @override
-  Future<String?> refresh({bool force = false}) async => '登录已失效，请重新登录';
+  Future<String?> refresh({
+    bool force = false,
+    bool background = false,
+  }) async => '登录已失效，请重新登录';
 }
 
 class _FakeUpdateController extends UpdateController {

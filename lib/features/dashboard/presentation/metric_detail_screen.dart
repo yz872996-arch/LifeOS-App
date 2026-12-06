@@ -549,6 +549,8 @@ class _MetricFlipTransition extends StatelessWidget {
     return Stack(
       fit: StackFit.expand,
       children: [
+        // 转场第一帧就铺满不透明底色，避免上一页在动画期间透出来。
+        const Positioned.fill(child: DetailBackdrop()),
         if (fadePage)
           AnimatedBuilder(
             animation: animation,

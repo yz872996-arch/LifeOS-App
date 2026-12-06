@@ -77,7 +77,8 @@ class OverviewRefreshingController extends Notifier<bool> {
 }
 
 class OverviewController extends AsyncNotifier<Overview> {
-  static const _minimumRefreshPulse = Duration(milliseconds: 420);
+  // 快网时不要让“正在刷新”人为停留太久，280ms 足够看清状态。
+  static const _minimumRefreshPulse = Duration(milliseconds: 280);
 
   int _generation = 0;
   Future<_OverviewLoadOutcome>? _inFlight;
@@ -86,6 +87,7 @@ class OverviewController extends AsyncNotifier<Overview> {
   Timer? _refreshingHide;
   Timer? _retryTimer;
   int _retryAttempt = 0;
+  int _unreachableStreak = 0;
 
   @override
   FutureOr<Overview> build() {
@@ -93,6 +95,7 @@ class OverviewController extends AsyncNotifier<Overview> {
     ref.watch(accountScopeProvider);
     _cancelRetry();
     _retryAttempt = 0;
+    _unreachableStreak = 0;
     _generation++;
     final day = ref.watch(selectedDayProvider);
     final generation = _generation;
@@ -204,9 +207,11 @@ class OverviewController extends AsyncNotifier<Overview> {
       final value = await future;
       _cancelRetry();
       _retryAttempt = 0;
+      _unreachableStreak = 0;
       return _OverviewLoadOutcome(value: value);
     } catch (error, stackTrace) {
       if (error is ApiFailure && error.isUnreachable) {
+        _unreachableStreak++;
         _scheduleRetry();
       }
       return _OverviewLoadOutcome(error: error, stackTrace: stackTrace);
@@ -225,7 +230,11 @@ class OverviewController extends AsyncNotifier<Overview> {
       if (!ref.mounted) return;
       final session = ref.read(sessionProvider).value;
       if (session?.signedIn != true) return;
-      unawaited(ref.read(overviewProvider.notifier).refresh(force: true));
+      unawaited(
+        ref
+            .read(overviewProvider.notifier)
+            .refresh(force: true, background: true),
+      );
     });
   }
 
@@ -250,24 +259,32 @@ class OverviewController extends AsyncNotifier<Overview> {
     final error = outcome.error;
     if (error is ApiFailure) {
       if (error.isUnauthorized) return;
-      ref.read(sessionProvider.notifier).setConnectivityNotice(error.message);
+      // 后台刷新偶尔超时很常见（隧道抖动、手机刚解锁）。有缓存时先静默重试，
+      // 连续多次连不上再提示，避免用户什么都没做就弹“连接超时”。
+      if (error.isUnreachable && _unreachableStreak >= 3) {
+        ref.read(sessionProvider.notifier).setConnectivityNotice(error.message);
+      }
     }
   }
 
   /// 手动刷新：成功返回 null，失败返回可以直接展示给用户的原因。
-  Future<String?> refresh({bool force = false}) async {
+  Future<String?> refresh({bool force = false, bool background = false}) async {
     final active = _inFlight;
     if (!force && active != null && _inFlightGeneration == _generation) {
       final outcome = await active;
-      return _applyRefreshOutcome(outcome, _generation);
+      return _applyRefreshOutcome(outcome, _generation, background: background);
     }
     final generation = ++_generation;
     final day = ref.read(selectedDayProvider);
     final outcome = await _fetch(day, generation, fresh: true);
-    return _applyRefreshOutcome(outcome, generation);
+    return _applyRefreshOutcome(outcome, generation, background: background);
   }
 
-  String? _applyRefreshOutcome(_OverviewLoadOutcome outcome, int generation) {
+  String? _applyRefreshOutcome(
+    _OverviewLoadOutcome outcome,
+    int generation, {
+    bool background = false,
+  }) {
     if (!ref.mounted || generation != _generation) return null;
     final value = outcome.value;
     if (value != null) {
@@ -284,7 +301,8 @@ class OverviewController extends AsyncNotifier<Overview> {
       if (error.isUnauthorized) return '登录已失效，请重新登录';
       if (state.value == null) {
         state = AsyncError(error, stackTrace);
-      } else {
+      } else if (!background ||
+          (error.isUnreachable && _unreachableStreak >= 3)) {
         ref.read(sessionProvider.notifier).setConnectivityNotice(error.message);
       }
       return error.message;

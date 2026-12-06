@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lifeos_app/core/theme/app_theme.dart';
+import 'package:lifeos_app/core/ui/detail_scaffold.dart';
 import 'package:lifeos_app/features/dashboard/presentation/metric_detail_screen.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -131,6 +132,27 @@ void main() {
     expect(find.text('近 7 天'), findsOneWidget);
     expect(find.textContaining('4 天没有数据'), findsOneWidget);
     expect(find.text('—'), findsWidgets);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('详情页自带不透明底色，转场不会透出上一页', (tester) async {
+    tester.view.physicalSize = const Size(420, 1400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    final request = MetricRequest(MetricKind.steps, _today);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          metricSeriesProvider(request).overrideWith((ref) async => const []),
+          metricInsightProvider(request).overrideWith((ref) async => null),
+        ],
+        child: _app(MetricDetailScreen(kind: MetricKind.steps, day: _today)),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byType(DetailBackdrop), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
