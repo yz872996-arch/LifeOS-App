@@ -260,26 +260,13 @@ class _IosCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final content = Padding(padding: padding, child: child);
-    final tapChild = onTap == null
-        ? content
-        : Material(
-            color: Colors.transparent,
-            child: InkWell(
-              borderRadius: BorderRadius.circular(radius),
-              onTap: onTap,
-              child: content,
-            ),
-          );
-    return LiquidGlass(
+    // 与总览 / 记账 / 发现共用同一套卡片材质，切页时不会出现颜色跳变。
+    return ContentSurface(
       borderRadius: BorderRadius.circular(radius),
-      strong: strong,
-      blur: 0.72,
-      tint: Theme.of(context).brightness == Brightness.light
-          ? Colors.white
-          : Colors.black,
-      padding: EdgeInsets.zero,
-      child: tapChild,
+      role: strong ? ContentSurfaceRole.hero : ContentSurfaceRole.group,
+      padding: padding,
+      onTap: onTap,
+      child: child,
     );
   }
 }

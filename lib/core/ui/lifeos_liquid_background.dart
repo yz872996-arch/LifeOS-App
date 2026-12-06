@@ -166,9 +166,6 @@ class _LifeOSLiquidBackgroundState extends State<LifeOSLiquidBackground>
 
   @override
   Widget build(BuildContext context) {
-    final fallbackColor = widget.brightness == Brightness.dark
-        ? const Color(0xFF08080A)
-        : const Color(0xFFF2F3F6);
     final program = _program;
 
     return Listener(
@@ -184,7 +181,17 @@ class _LifeOSLiquidBackgroundState extends State<LifeOSLiquidBackground>
           children: [
             RepaintBoundary(
               child: program == null
-                  ? ColoredBox(color: fallbackColor)
+                  ? DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                          colors: widget.brightness == Brightness.dark
+                              ? const [Color(0xFF08080A), Color(0xFF16141C)]
+                              : const [Color(0xFFE2E9F4), Color(0xFFF7F0F3)],
+                        ),
+                      ),
+                    )
                   : CustomPaint(
                       isComplex: true,
                       willChange: widget.motionIntensity > 0.0,
