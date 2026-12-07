@@ -42,16 +42,26 @@ class PhoneHealthRepository {
   Future<void> openSettings() => _bridge.openSettings();
 
   Future<PhoneHealthSyncResult> syncRecent() async {
+    final lease = _ref.read(sessionLeaseProvider);
+    if (!lease.hasResolvedIdentity) {
+      return const PhoneHealthSyncResult.skipped();
+    }
     if (!_bridge.supportedPlatform) {
       return const PhoneHealthSyncResult.skipped();
     }
-    final summaries = await _bridge.read(days: 31);
+    final cursor = sha256
+        .convert(utf8.encode('phone-health|${lease.scope}'))
+        .toString();
+    final summaries = await _bridge.read(days: 31, cursor: cursor);
     if (summaries.isEmpty) {
       return const PhoneHealthSyncResult(sentDays: 0, skippedDays: 0);
     }
 
     final prefs = await SharedPreferences.getInstance();
-    final scope = _ref.read(accountScopeProvider);
+    if (!lease.sameSession(_ref.read(sessionLeaseProvider))) {
+      return const PhoneHealthSyncResult.skipped();
+    }
+    final scope = lease.scope;
     await _purgeLegacyFingerprints(prefs, scope);
     final pending = <PhoneDaySummary>[];
     for (final summary in summaries) {
@@ -63,9 +73,12 @@ class PhoneHealthRepository {
       pending.add(summary);
     }
     if (pending.isEmpty) {
-      return PhoneHealthSyncResult(sentDays: 0, skippedDays: summaries.length);
+      return _result(summaries, sentDays: 0, skippedDays: summaries.length);
     }
 
+    if (!lease.sameSession(_ref.read(sessionLeaseProvider))) {
+      return const PhoneHealthSyncResult.skipped();
+    }
     await _ref
         .read(apiClientProvider)
         .postJson(
@@ -73,15 +86,42 @@ class PhoneHealthRepository {
           data: {'summaries': pending.map((item) => item.toApiJson()).toList()},
         );
 
+    if (!lease.sameSession(_ref.read(sessionLeaseProvider))) {
+      return const PhoneHealthSyncResult.skipped();
+    }
     for (final summary in pending) {
       await prefs.setString(
         phoneHealthSyncKey(scope, summary.date),
         _fingerprint(summary),
       );
     }
-    return PhoneHealthSyncResult(
+    return _result(
+      summaries,
       sentDays: pending.length,
       skippedDays: summaries.length - pending.length,
+    );
+  }
+
+  PhoneHealthSyncResult _result(
+    List<PhoneDaySummary> summaries, {
+    required int sentDays,
+    required int skippedDays,
+  }) {
+    PhoneDaySummary? latest;
+    for (final summary in summaries) {
+      final at = summary.latestHrAt;
+      if (summary.latestHr == null || at == null) continue;
+      if (latest?.latestHrAt == null || at.isAfter(latest!.latestHrAt!)) {
+        latest = summary;
+      }
+    }
+    return PhoneHealthSyncResult(
+      sentDays: sentDays,
+      skippedDays: skippedDays,
+      latestHr: latest?.latestHr,
+      latestHrAt: latest?.latestHrAt,
+      latestHrSource: latest?.latestHrSource,
+      latestHrDay: latest == null ? null : DateTime.tryParse(latest.date),
     );
   }
 
@@ -113,10 +153,24 @@ class PhoneHealthSyncResult {
   const PhoneHealthSyncResult({
     required this.sentDays,
     required this.skippedDays,
+    this.latestHr,
+    this.latestHrAt,
+    this.latestHrSource,
+    this.latestHrDay,
   });
 
-  const PhoneHealthSyncResult.skipped() : sentDays = 0, skippedDays = 0;
+  const PhoneHealthSyncResult.skipped()
+    : sentDays = 0,
+      skippedDays = 0,
+      latestHr = null,
+      latestHrAt = null,
+      latestHrSource = null,
+      latestHrDay = null;
 
   final int sentDays;
   final int skippedDays;
+  final double? latestHr;
+  final DateTime? latestHrAt;
+  final String? latestHrSource;
+  final DateTime? latestHrDay;
 }

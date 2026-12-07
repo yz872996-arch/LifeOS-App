@@ -51,6 +51,24 @@ class Overview {
   final Vitals vitals;
   final Advice? advice;
 
+  Overview copyWith({Vitals? vitals}) => Overview(
+    date: date,
+    isToday: isToday,
+    previousDate: previousDate,
+    nextDate: nextDate,
+    energy: energy,
+    sleep: sleep,
+    meals: meals,
+    waterMl: waterMl,
+    workouts: workouts,
+    expenses: expenses,
+    money: money,
+    metrics: metrics,
+    hasRecentHrv24h: hasRecentHrv24h,
+    vitals: vitals ?? this.vitals,
+    advice: advice,
+  );
+
   /// 传给整页 AI 建议请求的本地指纹。任何健康数值变化都会换一个新请求，
   /// 数值不变时 provider 直接复用，避免日期选择器或重建触发重复生成。
   String get insightFingerprint {
@@ -353,7 +371,7 @@ DateTime? _parseTimestamp(dynamic value) {
 
 /// 一条带时间的生命体征样本。
 class VitalSample {
-  const VitalSample({required this.value, this.at, this.day});
+  const VitalSample({required this.value, this.at, this.day, this.source});
 
   final double value;
 
@@ -362,6 +380,9 @@ class VitalSample {
 
   /// 指标归属的那一天；Marrow 补录昨天时与 [at] 不同。
   final DateTime? day;
+
+  /// 样本来源，例如 Apple Watch、iPhone 或 HealthKit。
+  final String? source;
 }
 
 /// HRV 样本，附带个人近 30 天中位数。
@@ -420,6 +441,7 @@ class Vitals {
           value: value,
           at: _parseTimestamp(map['at']),
           day: _parseDate(map['day']),
+          source: map['source']?.toString(),
         );
       }
     }
@@ -433,6 +455,7 @@ class Vitals {
           value: value,
           at: _parseTimestamp(map['at']),
           day: _parseDate(map['day']),
+          source: map['source']?.toString(),
         );
       }
     }

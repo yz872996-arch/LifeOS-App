@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart' show listEquals;
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -718,7 +717,7 @@ class _BodyMetricCard extends StatelessWidget {
       role: ContentSurfaceRole.data,
       padding: const EdgeInsets.fromLTRB(13, 11, 12, 11),
       onTap: () {
-        HapticFeedback.selectionClick();
+        LifeHaptics.fire(LifeHaptic.selection);
         openMetricOrHint(context, metric, day);
       },
       child: Column(
@@ -842,8 +841,8 @@ class MetricGrid extends StatelessWidget {
   /// 长按某张卡时回调卡片 id；具体改哪个字段由页面决定。
   final ValueChanged<String>? onEdit;
 
-  /// 概览页只留 5 项核心指标（步数 / 心率 / 压力 / 睡眠 / 静息心率），
-  /// 详情页仍然显示完整 8 项。
+  /// 概览页只留三张卡（心率 / 压力 / 睡眠）；步数、摄入、锻炼都收进
+  /// 今日能量卡。详情页仍然显示完整 8 项。
   final bool showVitals;
 
   @override
@@ -1023,11 +1022,9 @@ class MetricGrid extends StatelessWidget {
     final byId = {for (final card in cards) card.id: card};
     final visible = showVitals
         ? <_GridMetric>[
-            byId['steps']!,
             _heartRateCard(context),
             _stressCard(context),
             byId['sleep']!,
-            byId['resting_hr']!,
           ]
         : cards;
 
@@ -1125,6 +1122,8 @@ class MetricGrid extends StatelessWidget {
   String _vitalCaption(VitalSample sample) {
     final day = sample.day;
     final at = sample.at;
+    final source = sample.source?.trim();
+    final prefix = source == null || source.isEmpty ? '' : '$source · ';
     final now = DateTime.now();
     final sameDay =
         day != null &&
@@ -1132,9 +1131,9 @@ class MetricGrid extends StatelessWidget {
         day.month == now.month &&
         day.day == now.day;
     if (day != null && !sameDay) {
-      return '${day.month}-${day.day.toString().padLeft(2, '0')} 的数据';
+      return '$prefix${day.month}-${day.day.toString().padLeft(2, '0')} 的数据';
     }
-    return at == null ? '手动修正' : '更新于 ${_vitalTime(at)}';
+    return at == null ? '$prefix手动修正' : '$prefix更新于 ${_vitalTime(at)}';
   }
 }
 

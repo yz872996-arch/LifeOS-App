@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../../core/auth/session_lease.dart';
 import '../../../core/auth/token_store.dart';
 
 enum BackdropSource { primary, classic, custom }
@@ -121,16 +122,18 @@ class BackdropSettingsController extends Notifier<BackdropSettings> {
   final BackdropSettings? initial;
   final String? initialScope;
   bool _dirty = false;
-  String _scope = 'local|anonymous';
+  SessionLease _lease = const SessionLease.anonymous();
 
   @override
   BackdropSettings build() {
-    _scope = ref.watch(accountScopeProvider);
-    if (initial != null && initialScope == _scope) {
-      unawaited(_migrateLegacy(_scope));
+    final lease = ref.watch(sessionLeaseProvider);
+    _dirty = false;
+    _lease = lease;
+    if (initial != null && initialScope == lease.scope) {
+      unawaited(_migrateLegacy(lease));
       return initial!;
     }
-    _load(_scope);
+    _load(lease);
     return BackdropSettings.defaults;
   }
 
@@ -147,11 +150,15 @@ class BackdropSettingsController extends Notifier<BackdropSettings> {
   String _keyFor(String key, String scope) =>
       '$key.${Uri.encodeComponent(scope)}';
 
-  Future<void> _load(String scope) async {
+  bool _isLeaseCurrent(SessionLease lease) {
+    return ref.mounted && lease.sameSession(ref.read(sessionLeaseProvider));
+  }
+
+  Future<void> _load(SessionLease lease) async {
     final prefs = await SharedPreferences.getInstance();
-    final loaded = read(prefs, scope: scope);
-    await _migrateLegacy(scope);
-    if (!_dirty && scope == _scope) state = loaded;
+    final loaded = read(prefs, scope: lease.scope);
+    await _migrateLegacy(lease);
+    if (!_dirty && _isLeaseCurrent(lease)) state = loaded;
   }
 
   static BackdropSettings read(
@@ -268,8 +275,10 @@ class BackdropSettingsController extends Notifier<BackdropSettings> {
   }
 
   Future<void> _write(String key, Object value) async {
+    final lease = _lease;
     final prefs = await SharedPreferences.getInstance();
-    final scopedKey = _keyFor(key, _scope);
+    if (!_isLeaseCurrent(lease)) return;
+    final scopedKey = _keyFor(key, lease.scope);
     if (value is bool) {
       await prefs.setBool(scopedKey, value);
     } else if (value is double) {
@@ -280,12 +289,16 @@ class BackdropSettingsController extends Notifier<BackdropSettings> {
   }
 
   Future<void> _remove(String key) async {
+    final lease = _lease;
     final prefs = await SharedPreferences.getInstance();
-    await prefs.remove(_keyFor(key, _scope));
+    if (!_isLeaseCurrent(lease)) return;
+    await prefs.remove(_keyFor(key, lease.scope));
   }
 
   Future<void> _persistDefaults() async {
+    final lease = _lease;
     final prefs = await SharedPreferences.getInstance();
+    if (!_isLeaseCurrent(lease)) return;
     final keys = [
       _kEnabled,
       _kOpacity,
@@ -298,12 +311,13 @@ class BackdropSettingsController extends Notifier<BackdropSettings> {
       _kTint,
     ];
     for (final key in keys) {
-      await prefs.remove(_keyFor(key, _scope));
+      await prefs.remove(_keyFor(key, lease.scope));
     }
   }
 
-  Future<void> _migrateLegacy(String scope) async {
+  Future<void> _migrateLegacy(SessionLease lease) async {
     final prefs = await SharedPreferences.getInstance();
+    if (!_isLeaseCurrent(lease)) return;
     final keys = [
       _kEnabled,
       _kOpacity,
@@ -316,7 +330,7 @@ class BackdropSettingsController extends Notifier<BackdropSettings> {
       _kTint,
     ];
     for (final key in keys) {
-      final scopedKey = _keyFor(key, scope);
+      final scopedKey = _keyFor(key, lease.scope);
       if (prefs.get(scopedKey) != null) continue;
       final legacy = prefs.get(key);
       if (legacy == null) continue;

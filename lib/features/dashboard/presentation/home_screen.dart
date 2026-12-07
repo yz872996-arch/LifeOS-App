@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -205,44 +203,11 @@ class _ScrollBody extends StatelessWidget {
   }
 }
 
-class _LoadingView extends StatefulWidget {
+class _LoadingView extends StatelessWidget {
   const _LoadingView();
 
   @override
-  State<_LoadingView> createState() => _LoadingViewState();
-}
-
-class _LoadingViewState extends State<_LoadingView> {
-  Timer? _timer;
-  bool _visible = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _timer = Timer(const Duration(milliseconds: 180), () {
-      if (mounted) setState(() => _visible = true);
-    });
-  }
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    if (MediaQuery.disableAnimationsOf(context)) {
-      _timer?.cancel();
-      _visible = true;
-    }
-  }
-
-  @override
-  void dispose() {
-    _timer?.cancel();
-    super.dispose();
-  }
-
-  @override
   Widget build(BuildContext context) {
-    // A short grace period keeps fast cached loads from flashing a skeleton.
-    if (!_visible) return const SizedBox(height: 420);
     return SkeletonPulse(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -456,6 +421,7 @@ class _OverviewBody extends ConsumerWidget {
                 insight: insight,
                 onEdit: () => _openDayEditor(context, ref, overview),
                 onEditProfile: () => showBodyProfileSheet(context, ref),
+                onDoubleTap: () => showEnergyBreakdownSheet(context, overview),
               ),
               const SizedBox(height: AppSpacing.lg),
               MetricGrid(

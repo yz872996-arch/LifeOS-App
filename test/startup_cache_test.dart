@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -122,6 +123,15 @@ class _FakeAuthRepository extends AuthRepository {
 
   @override
   Future<AuthSnapshot> me() => onMe();
+}
+
+class _FixedServerUrlController extends ServerUrlController {
+  _FixedServerUrlController(this.url);
+
+  final String url;
+
+  @override
+  String build() => url;
 }
 
 void main() {
@@ -428,5 +438,44 @@ void main() {
       ),
       isFalse,
     );
+  });
+
+  test('回前台探测只访问当前服务器的健康端点', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    final paths = <String>[];
+    server.listen((request) async {
+      paths.add(request.uri.path);
+      request.response.headers.contentType = ContentType.json;
+      request.response.write('{"ok":true}');
+      await request.response.close();
+    });
+    addTearDown(() => server.close(force: true));
+    final container = ProviderContainer(
+      overrides: [
+        serverUrlProvider.overrideWith(
+          () => _FixedServerUrlController('http://127.0.0.1:${server.port}'),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    expect(await container.read(serverOnlineProbeProvider)(), isTrue);
+    expect(paths, ['/api/health']);
+  });
+
+  test('回前台探测失败时快速返回 false，不抛出网络异常', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    final port = server.port;
+    await server.close(force: true);
+    final container = ProviderContainer(
+      overrides: [
+        serverUrlProvider.overrideWith(
+          () => _FixedServerUrlController('http://127.0.0.1:$port'),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    expect(await container.read(serverOnlineProbeProvider)(), isFalse);
   });
 }

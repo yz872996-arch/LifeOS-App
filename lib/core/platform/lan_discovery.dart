@@ -17,15 +17,28 @@ class DiscoveredServer {
   final String version;
 
   factory DiscoveredServer.fromPayload(Map<String, dynamic> json, String host) {
-    final port = int.tryParse('${json['http_port'] ?? 8000}') ?? 8000;
+    final rawPort = int.tryParse('${json['http_port'] ?? 8000}') ?? 8000;
+    final port = rawPort >= 1 && rawPort <= 65535 ? rawPort : 8000;
     final scheme = (json['scheme'] ?? 'http').toString() == 'https'
         ? 'https'
         : 'http';
+    final rawId = (json['server_id'] ?? '').toString().trim();
+    final serverId = RegExp(r'^[A-Za-z0-9._-]{1,64}$').hasMatch(rawId)
+        ? rawId
+        : '';
+    final rawName = (json['name'] ?? 'LifeOS Home').toString().trim();
+    final name = rawName.isEmpty
+        ? 'LifeOS Home'
+        : (rawName.length > 64 ? rawName.substring(0, 64) : rawName);
+    final rawVersion = (json['version'] ?? '').toString().trim();
+    final version = rawVersion.length > 32
+        ? rawVersion.substring(0, 32)
+        : rawVersion;
     return DiscoveredServer(
-      serverId: (json['server_id'] ?? '').toString(),
-      name: (json['name'] ?? 'LifeOS Home').toString(),
+      serverId: serverId,
+      name: name,
       baseUrl: '$scheme://$host:$port',
-      version: (json['version'] ?? '').toString(),
+      version: version,
     );
   }
 }
@@ -35,6 +48,7 @@ class LanDiscoveryService {
 
   static const _port = 47821;
   static const _probe = 'LIFEOS_DISCOVER_V1';
+  static const _maxDatagramBytes = 4096;
 
   Future<List<DiscoveredServer>> discover({
     Duration timeout = const Duration(seconds: 3),
@@ -43,7 +57,6 @@ class LanDiscoveryService {
     StreamSubscription<RawSocketEvent>? subscription;
     final found = <String, DiscoveredServer>{};
     final done = Completer<void>();
-    final foundFirst = Completer<void>();
 
     try {
       socket = await RawDatagramSocket.bind(InternetAddress.anyIPv4, 0);
@@ -54,7 +67,8 @@ class LanDiscoveryService {
           Datagram? datagram;
           while ((datagram = socket?.receive()) != null) {
             try {
-              final raw = utf8.decode(datagram!.data);
+              if (datagram!.data.length > _maxDatagramBytes) continue;
+              final raw = utf8.decode(datagram.data);
               final value = jsonDecode(raw);
               if (value is! Map ||
                   value['magic']?.toString() != 'LIFEOS_DISCOVER_V1') {
@@ -66,7 +80,6 @@ class LanDiscoveryService {
               );
               if (server.serverId.isNotEmpty) {
                 found[server.serverId] = server;
-                if (!foundFirst.isCompleted) foundFirst.complete();
               }
             } catch (_) {
               // 同网段其它程序的 UDP 包直接忽略。
@@ -109,22 +122,14 @@ class LanDiscoveryService {
             // 某个网卡不允许广播，不影响其它地址。
           }
         }
-        await Future.any([
-          Future<void>.delayed(const Duration(milliseconds: 350)),
-          foundFirst.future,
-        ]);
-        if (foundFirst.isCompleted) break;
+        // 收集窗口内所有响应，交给用户选择，避免自动信任第一个应答者。
+        await Future<void>.delayed(const Duration(milliseconds: 350));
       }
-      if (!foundFirst.isCompleted) {
-        final remaining = timeout - const Duration(milliseconds: 1050);
-        await Future.any([
-          Future<void>.delayed(
-            remaining.isNegative ? Duration.zero : remaining,
-          ),
-          done.future,
-          foundFirst.future,
-        ]);
-      }
+      final remaining = timeout - const Duration(milliseconds: 1050);
+      await Future.any([
+        Future<void>.delayed(remaining.isNegative ? Duration.zero : remaining),
+        done.future,
+      ]);
       return found.values.toList(growable: false);
     } finally {
       await subscription?.cancel();

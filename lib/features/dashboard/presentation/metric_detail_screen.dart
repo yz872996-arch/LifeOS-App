@@ -1,6 +1,6 @@
+import 'dart:async';
 import 'dart:math' as math;
 
-import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoPageRoute;
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -11,6 +11,7 @@ import '../../../core/cache/scoped_memory_cache.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/ui/detail_scaffold.dart';
 import '../../../core/ui/format.dart';
+import '../../../core/ui/life_detail_route.dart';
 import '../../../core/ui/liquid_glass.dart';
 import '../../../core/ui/loading_skeleton.dart';
 import '../../../core/ui/motion.dart';
@@ -369,26 +370,21 @@ Future<void> openMetricDetail(
   );
   final targetRect = _detailHeroRect(context);
   final valueText = initialValue == null ? null : kind.format(initialValue);
-  // iOS keeps the native interactive-pop gesture and layers the same card
-  // flight on top. Android uses the non-interactive custom rectangle route.
-  if (Theme.of(context).platform == TargetPlatform.iOS) {
-    return navigator.push(
-      _MetricCupertinoRoute(
-        builder: (_) => page,
-        kind: kind,
+  unawaited(LifeHaptics.fire(LifeHaptic.impact));
+  return navigator.push(
+    lifeDetailRouteForPlatform<void>(
+      context: context,
+      debugLabel: 'metric-${kind.name}',
+      builder: (_) => page,
+      flight: LifeDetailFlight(
         fromRect: fromRect,
         targetRect: targetRect,
-        valueText: valueText,
+        builder: (context, _, rect, radius) => _MetricFlightCard(
+          kind: kind,
+          valueText: valueText,
+          borderRadius: radius,
+        ),
       ),
-    );
-  }
-  return navigator.push(
-    _MetricFlipRoute(
-      kind: kind,
-      fromRect: fromRect,
-      targetRect: targetRect,
-      valueText: valueText,
-      child: page,
     ),
   );
 }
@@ -400,216 +396,6 @@ Rect _detailHeroRect(BuildContext context) {
   final left = (width - contentWidth) / 2;
   final top = media.padding.top + 8 + 56 + AppSpacing.sm + AppSpacing.xs;
   return Rect.fromLTWH(left, top, contentWidth, 114);
-}
-
-/// Cupertino route with an extra GSAP Flip-style card layer.
-///
-/// The mixin still owns the left-edge gesture, so the native interactive pop
-/// remains intact while the card geometry follows the route animation.
-class _MetricCupertinoRoute extends CupertinoPageRoute<void> {
-  _MetricCupertinoRoute({
-    required super.builder,
-    required this.kind,
-    required this.fromRect,
-    required this.targetRect,
-    required this.valueText,
-  });
-
-  final MetricKind kind;
-  final Rect? fromRect;
-  final Rect targetRect;
-  final String? valueText;
-
-  @override
-  Duration get transitionDuration => AppMotion.page;
-
-  @override
-  Duration get reverseTransitionDuration => AppMotion.section;
-
-  @override
-  Widget buildTransitions(
-    BuildContext context,
-    Animation<double> animation,
-    Animation<double> secondaryAnimation,
-    Widget child,
-  ) {
-    final source = fromRect;
-    final native = super.buildTransitions(
-      context,
-      animation,
-      secondaryAnimation,
-      child,
-    );
-    if (source == null || MediaQuery.disableAnimationsOf(context)) {
-      return native;
-    }
-    return _MetricFlipTransition(
-      animation: animation,
-      fromRect: source,
-      targetRect: targetRect,
-      kind: kind,
-      valueText: valueText,
-      fadePage: false,
-      child: native,
-    );
-  }
-}
-
-class _MetricFlipRoute extends PageRoute<void> {
-  _MetricFlipRoute({
-    required this.kind,
-    required this.fromRect,
-    required this.targetRect,
-    required this.valueText,
-    required this.child,
-  });
-
-  final MetricKind kind;
-  final Rect? fromRect;
-  final Rect targetRect;
-  final String? valueText;
-  final Widget child;
-
-  @override
-  Duration get transitionDuration => const Duration(milliseconds: 380);
-
-  @override
-  Duration get reverseTransitionDuration => const Duration(milliseconds: 260);
-
-  @override
-  bool get opaque => true;
-
-  @override
-  Color? get barrierColor => null;
-
-  @override
-  String? get barrierLabel => null;
-
-  @override
-  bool get maintainState => true;
-
-  @override
-  Widget buildPage(
-    BuildContext context,
-    Animation<double> animation,
-    Animation<double> secondaryAnimation,
-  ) => child;
-
-  @override
-  Widget buildTransitions(
-    BuildContext context,
-    Animation<double> animation,
-    Animation<double> secondaryAnimation,
-    Widget child,
-  ) {
-    final source = fromRect;
-    if (source == null || MediaQuery.disableAnimationsOf(context)) {
-      return FadeTransition(
-        opacity: CurvedAnimation(
-          parent: animation,
-          curve: AppMotion.power2Out,
-          reverseCurve: AppMotion.power2Out,
-        ),
-        child: child,
-      );
-    }
-    return _MetricFlipTransition(
-      animation: animation,
-      fromRect: source,
-      targetRect: targetRect,
-      kind: kind,
-      valueText: valueText,
-      child: child,
-    );
-  }
-}
-
-class _MetricFlipTransition extends StatelessWidget {
-  const _MetricFlipTransition({
-    required this.animation,
-    required this.fromRect,
-    required this.targetRect,
-    required this.kind,
-    required this.valueText,
-    this.fadePage = true,
-    required this.child,
-  });
-
-  final Animation<double> animation;
-  final Rect fromRect;
-  final Rect targetRect;
-  final MetricKind kind;
-  final String? valueText;
-  final bool fadePage;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    final page = RepaintBoundary(child: child);
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        // 转场第一帧就铺满不透明底色，避免上一页在动画期间透出来。
-        const Positioned.fill(child: DetailBackdrop()),
-        if (fadePage)
-          AnimatedBuilder(
-            animation: animation,
-            child: page,
-            builder: (context, page) {
-              final raw = animation.value.clamp(0.0, 1.0);
-              final pageFade = const Interval(
-                0.28,
-                1,
-                curve: AppMotion.power2Out,
-              ).transform(raw);
-              return Opacity(opacity: pageFade.clamp(0.0, 1.0), child: page);
-            },
-          )
-        else
-          page,
-        // Keep the page layer stable and rebuild only the small flying card.
-        Positioned.fill(
-          child: IgnorePointer(
-            child: AnimatedBuilder(
-              animation: animation,
-              builder: (context, _) {
-                final raw = animation.value.clamp(0.0, 1.0);
-                final geometry = AppMotion.power4Out.transform(raw);
-                final flightFade =
-                    1 -
-                    const Interval(
-                      0.66,
-                      1,
-                      curve: Curves.easeOut,
-                    ).transform(raw);
-                if (flightFade <= 0) return const SizedBox.shrink();
-                final rect = Rect.lerp(fromRect, targetRect, geometry)!;
-                final radius = BorderRadius.circular(
-                  14 + (AppRadius.xl - 14) * geometry,
-                );
-                return Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    Positioned.fromRect(
-                      rect: rect,
-                      child: Opacity(
-                        opacity: flightFade.clamp(0.0, 1.0),
-                        child: _MetricFlightCard(
-                          kind: kind,
-                          valueText: valueText,
-                          borderRadius: radius,
-                        ),
-                      ),
-                    ),
-                  ],
-                );
-              },
-            ),
-          ),
-        ),
-      ],
-    );
-  }
 }
 
 class _MetricFlightCard extends StatelessWidget {

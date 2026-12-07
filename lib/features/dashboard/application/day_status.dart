@@ -3,7 +3,9 @@ import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../../core/auth/session_lease.dart';
 import '../../../core/auth/token_store.dart';
+import '../../../core/storage/scoped_preference_store.dart';
 
 /// 自定义状态：一个 Emoji + 一句短语，按账号作用域保存在本机。
 class DayStatus {
@@ -54,38 +56,56 @@ final dayStatusProvider = NotifierProvider<DayStatusController, DayStatus?>(
 class DayStatusController extends Notifier<DayStatus?> {
   static const _key = 'lifeos.day_status';
 
-  String _scope = 'local|anonymous';
+  SessionLease _lease = const SessionLease.anonymous();
   int _generation = 0;
 
   @override
   DayStatus? build() {
     final generation = ++_generation;
-    _scope = ref.watch(accountScopeProvider);
-    _load(_scope, generation);
+    final lease = ref.watch(sessionLeaseProvider);
+    _lease = lease;
+    if (lease.hasResolvedIdentity) {
+      _load(lease, generation);
+    }
     return null;
   }
 
-  Future<void> _load(String scope, int generation) async {
+  bool _isLeaseCurrent(SessionLease lease) {
+    return ref.mounted && lease.sameSession(ref.read(sessionLeaseProvider));
+  }
+
+  Future<void> _load(SessionLease lease, int generation) async {
     final prefs = await SharedPreferences.getInstance();
-    final value = DayStatus.tryParse(prefs.getString(_keyFor(scope)));
-    if (generation != _generation || scope != _scope) return;
+    final value = DayStatus.tryParse(
+      ScopedPreferenceStore(prefs).readString(_key, lease),
+    );
+    if (generation != _generation ||
+        lease != _lease ||
+        !_isLeaseCurrent(lease)) {
+      return;
+    }
     state = value;
   }
 
   Future<void> select(DayStatus? status) async {
-    _generation++;
-    state = status;
+    final lease = _lease;
+    if (!lease.hasResolvedIdentity) return;
+    final generation = ++_generation;
     final prefs = await SharedPreferences.getInstance();
+    // 等待本地存储期间可能已经切号；此时这次选择属于旧账号，整笔丢弃。
+    if (!ref.mounted || generation != _generation || !_isLeaseCurrent(lease)) {
+      return;
+    }
+    state = status;
+    final store = ScopedPreferenceStore(prefs);
     if (status == null) {
-      await prefs.remove(_keyFor(_scope));
+      await store.remove(_key, lease);
     } else {
-      await prefs.setString(_keyFor(_scope), jsonEncode(status.toJson()));
+      await store.writeString(_key, lease, jsonEncode(status.toJson()));
     }
   }
 
   /// 退出登录时按作用域清理存储要用同一份拼法。
   static String storageKey(String scope) =>
       '$_key.${Uri.encodeComponent(scope)}';
-
-  String _keyFor(String scope) => storageKey(scope);
 }

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -6,6 +8,7 @@ import '../../../core/auth/token_store.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/ui/detail_scaffold.dart';
 import '../../../core/ui/format.dart';
+import '../../../core/ui/life_detail_route.dart';
 import '../../../core/ui/liquid_glass.dart';
 import '../../../core/ui/motion.dart';
 import '../../auth/data/auth_repository.dart';
@@ -76,8 +79,11 @@ Future<void> openGenericMetricAdvice(
   Metric metric, {
   required DateTime day,
 }) {
+  unawaited(LifeHaptics.fire(LifeHaptic.impact));
   return Navigator.of(context, rootNavigator: true).push(
-    MaterialPageRoute<void>(
+    lifeDetailRouteForPlatform<void>(
+      context: context,
+      debugLabel: 'generic-metric-${metric.key}',
       builder: (_) => GenericMetricDetailScreen(metric: metric, day: day),
     ),
   );

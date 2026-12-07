@@ -60,6 +60,61 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
     super.dispose();
   }
 
+  /// 服务器地址在 iOS 上是隐藏项：点击品牌胶囊才弹出，不占首页版面。
+  Future<void> _showServerPanel() async {
+    final action = await showDialog<String>(
+      context: context,
+      builder: (context) {
+        final t = context.tokens;
+        final plaintext = ApiClient.isPlaintextUrl(_server.text);
+        return AlertDialog(
+          title: const Text('服务器'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SelectableText(
+                _server.text.replaceFirst(RegExp(r'^https?://'), ''),
+                style: Theme.of(
+                  context,
+                ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                plaintext ? '当前为明文局域网连接' : '当前为加密连接',
+                style: Theme.of(
+                  context,
+                ).textTheme.bodySmall?.copyWith(color: t.textMuted),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: _discovering
+                  ? null
+                  : () => Navigator.of(context).pop('scan'),
+              child: const Text('查找服务器'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.of(context).pop('edit'),
+              child: const Text('修改地址'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(context).pop(),
+              child: const Text('关闭'),
+            ),
+          ],
+        );
+      },
+    );
+    if (!mounted) return;
+    if (action == 'edit') {
+      await _editServer();
+    } else if (action == 'scan') {
+      await _discoverServer();
+    }
+  }
+
   Future<void> _editServer() async {
     final value = await showDialog<String>(
       context: context,
@@ -116,13 +171,19 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
         setState(() => _serverNotice = '没有发现在线服务器');
         return;
       }
-      final server = servers.first;
-      _server.text = server.baseUrl;
-      await ref.read(serverUrlProvider.notifier).save(server.baseUrl);
+      final server = await _pickDiscoveredServer(servers);
+      if (server == null || !mounted) return;
+      final trusted = await _confirmDiscoveredServer(server);
+      if (trusted != true || !mounted) return;
+      final normalized = ApiClient.normalizeBaseUrl(server.baseUrl);
+      _server.text = normalized;
+      await ref.read(serverUrlProvider.notifier).save(normalized);
       if (!mounted) return;
       setState(() {
         _serverNotice = '已连接 ${server.name}';
-        _plaintextConfirmedFor = null;
+        _plaintextConfirmedFor = ApiClient.isPlaintextUrl(normalized)
+            ? normalized
+            : null;
       });
     } catch (_) {
       if (!mounted) return;
@@ -130,6 +191,71 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
     } finally {
       if (mounted) setState(() => _discovering = false);
     }
+  }
+
+  Future<DiscoveredServer?> _pickDiscoveredServer(
+    List<DiscoveredServer> servers,
+  ) {
+    return showDialog<DiscoveredServer>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('选择服务器'),
+        content: SizedBox(
+          width: 380,
+          child: ListView.separated(
+            shrinkWrap: true,
+            itemCount: servers.length,
+            separatorBuilder: (_, _) => const Divider(height: 1),
+            itemBuilder: (context, index) {
+              final server = servers[index];
+              return ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text(server.name),
+                subtitle: Text(
+                  '${server.baseUrl}\nID ${server.serverId}'
+                  '${server.version.isEmpty ? '' : ' · v${server.version}'}',
+                ),
+                trailing: const Icon(Icons.chevron_right_rounded),
+                onTap: () => Navigator.of(context).pop(server),
+              );
+            },
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('取消'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<bool?> _confirmDiscoveredServer(DiscoveredServer server) {
+    final plaintext = ApiClient.isPlaintextUrl(server.baseUrl);
+    return showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('确认服务器'),
+        content: Text(
+          '将连接到：\n\n${server.name}\n${server.baseUrl}\n'
+          '服务器 ID：${server.serverId}\n\n'
+          '这台服务器会收到你的账号密码和全部健康数据。'
+          '请确认服务器 ID 与你电脑上显示的一致。'
+          '${plaintext ? '\n\n注意：这是明文 HTTP，同一 Wi-Fi 下的其他设备可能截获数据。' : ''}',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('确认连接'),
+          ),
+        ],
+      ),
+    );
   }
 
   Future<void> _submit() async {
@@ -208,6 +334,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
     final notice = ref.watch(sessionProvider).value?.notice;
     final isRegister = _mode == _AuthMode.register;
     final plaintext = ApiClient.isPlaintextUrl(_server.text);
+    final isIOS = Theme.of(context).platform == TargetPlatform.iOS;
 
     return Scaffold(
       backgroundColor: Colors.transparent,
@@ -230,24 +357,65 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                           spacing: AppSpacing.sm,
                           runSpacing: AppSpacing.sm,
                           children: [
-                            LiquidGlass(
-                              padding: const EdgeInsets.fromLTRB(10, 8, 14, 8),
-                              borderRadius: BorderRadius.circular(
-                                AppRadius.pill,
+                            if (isIOS)
+                              LiquidGlass(
+                                padding: const EdgeInsets.fromLTRB(
+                                  7,
+                                  7,
+                                  14,
+                                  7,
+                                ),
+                                borderRadius: BorderRadius.circular(
+                                  AppRadius.pill,
+                                ),
+                                child: GestureDetector(
+                                  behavior: HitTestBehavior.opaque,
+                                  onTap: _showServerPanel,
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      const _AppIconBadge(size: 26),
+                                      const SizedBox(width: 9),
+                                      Text(
+                                        'LifeOS',
+                                        style: TextStyle(
+                                          fontSize: 14,
+                                          fontWeight: FontWeight.w700,
+                                          color: t.text,
+                                          letterSpacing: 0,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              )
+                            else ...[
+                              LiquidGlass(
+                                padding: const EdgeInsets.fromLTRB(
+                                  10,
+                                  8,
+                                  14,
+                                  8,
+                                ),
+                                borderRadius: BorderRadius.circular(
+                                  AppRadius.pill,
+                                ),
+                                child: const BrandMark(size: 28),
                               ),
-                              child: const BrandMark(size: 28),
-                            ),
-                            _ServerPill(
-                              address: _server.text,
-                              busy: _discovering,
-                              onEdit: _editServer,
-                              onDiscover: _discoverServer,
-                            ),
+                              _ServerPill(
+                                address: _server.text,
+                                busy: _discovering,
+                                onEdit: _editServer,
+                                onDiscover: _discoverServer,
+                              ),
+                            ],
                           ],
                         ),
                         const SizedBox(height: 32),
                         Text(
-                          isRegister ? '建立你的家庭空间' : '欢迎回来',
+                          isRegister
+                              ? '建立你的家庭空间'
+                              : (isIOS ? '欢迎' : '欢迎回来'),
                           style: Theme.of(context).textTheme.headlineMedium
                               ?.copyWith(
                                 fontSize: 32,
@@ -255,14 +423,16 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                                 fontWeight: FontWeight.w800,
                               ),
                         ),
-                        const SizedBox(height: AppSpacing.sm),
-                        Text(
-                          isRegister
-                              ? '第一台电脑创建家庭，之后用邀请码把家人接进来。'
-                              : '用家庭账号登录，健康、记账和计划会在所有设备同步。',
-                          style: Theme.of(context).textTheme.bodyMedium
-                              ?.copyWith(color: t.textMuted, height: 1.65),
-                        ),
+                        if (!isIOS || isRegister) ...[
+                          const SizedBox(height: AppSpacing.sm),
+                          Text(
+                            isRegister
+                                ? '第一台电脑创建家庭，之后用邀请码把家人接进来。'
+                                : '用家庭账号登录，健康、记账和计划会在所有设备同步。',
+                            style: Theme.of(context).textTheme.bodyMedium
+                                ?.copyWith(color: t.textMuted, height: 1.65),
+                          ),
+                        ],
                         if (plaintext) ...[
                           const SizedBox(height: AppSpacing.md),
                           _AuthBanner(
@@ -290,28 +460,33 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
-                                SegmentedButton<_AuthMode>(
-                                  segments: const [
-                                    ButtonSegment(
-                                      value: _AuthMode.login,
-                                      label: Text('登录'),
-                                      icon: Icon(Icons.login_rounded, size: 17),
-                                    ),
-                                    ButtonSegment(
-                                      value: _AuthMode.register,
-                                      label: Text('注册'),
-                                      icon: Icon(
-                                        Icons.person_add_alt_1_rounded,
-                                        size: 17,
+                                if (!isIOS) ...[
+                                  SegmentedButton<_AuthMode>(
+                                    segments: const [
+                                      ButtonSegment(
+                                        value: _AuthMode.login,
+                                        label: Text('登录'),
+                                        icon: Icon(
+                                          Icons.login_rounded,
+                                          size: 17,
+                                        ),
                                       ),
-                                    ),
-                                  ],
-                                  selected: {_mode},
-                                  showSelectedIcon: false,
-                                  onSelectionChanged: (value) =>
-                                      _switchMode(value.first),
-                                ),
-                                const SizedBox(height: 18),
+                                      ButtonSegment(
+                                        value: _AuthMode.register,
+                                        label: Text('注册'),
+                                        icon: Icon(
+                                          Icons.person_add_alt_1_rounded,
+                                          size: 17,
+                                        ),
+                                      ),
+                                    ],
+                                    selected: {_mode},
+                                    showSelectedIcon: false,
+                                    onSelectionChanged: (value) =>
+                                        _switchMode(value.first),
+                                  ),
+                                  const SizedBox(height: 18),
+                                ],
                                 if (isRegister) ...[
                                   TextFormField(
                                     controller: _displayName,
@@ -478,7 +653,11 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                                               : _AuthMode.register,
                                         ),
                                   child: Text(
-                                    isRegister ? '已经有账号，去登录' : '第一次使用，创建家庭账号',
+                                    isRegister
+                                        ? '已经有账号，去登录'
+                                        : (isIOS
+                                              ? '第一次使用，创建账户'
+                                              : '第一次使用，创建家庭账号'),
                                   ),
                                 ),
                               ],
@@ -554,6 +733,25 @@ class _ServerPill extends StatelessWidget {
             icon: const Icon(Icons.tune_rounded, size: 17),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _AppIconBadge extends StatelessWidget {
+  const _AppIconBadge({this.size = 26});
+
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(size * 0.24),
+      child: Image.asset(
+        'assets/branding/app_icon.png',
+        width: size,
+        height: size,
+        filterQuality: FilterQuality.high,
       ),
     );
   }

@@ -5,6 +5,7 @@ import UIKit
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
   private let healthStore = HKHealthStore()
+  private let notificationScheduler = LifeOSNotificationScheduler()
 
   // 授权弹窗只弹一次，用户在系统设置里改权限后我们无法感知，
   // 所以「是否已请求」与「是否真的读到过数据」必须分开记录。
@@ -12,6 +13,7 @@ import UIKit
   private let dataSeenKey = "lifeos.phone_health.data_seen"
   private let daysKey = "lifeos.phone_health.days"
   private let lastDayKey = "lifeos.phone_health.last_day"
+  private let lastSyncAtKey = "lifeos.phone_health.last_sync_at"
 
   override func application(
     _ application: UIApplication,
@@ -24,6 +26,7 @@ import UIKit
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
     registerDeviceProbe(engineBridge)
     registerPhoneHealth(engineBridge)
+    registerSystemIntegrations(engineBridge)
   }
 
   // MARK: - Device probe
@@ -79,12 +82,32 @@ import UIKit
       case "read":
         let args = call.arguments as? [String: Any]
         let days = min(max((args?["days"] as? Int) ?? 31, 1), 31)
-        self.readHealth(days: days, result: result)
+        let rawCursor = (args?["cursor"] as? String)?.trimmingCharacters(
+          in: .whitespacesAndNewlines
+        ) ?? ""
+        let cursorKey = rawCursor.isEmpty
+          ? self.lastSyncAtKey
+          : "\(self.lastSyncAtKey).\(rawCursor)"
+        self.readHealth(days: days, cursorKey: cursorKey, result: result)
       case "openSettings":
         self.openHealthSettings(result: result)
       default:
         result(FlutterMethodNotImplemented)
       }
+    }
+  }
+
+  // MARK: - System integrations
+
+  private func registerSystemIntegrations(_ engineBridge: FlutterImplicitEngineBridge) {
+    if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "LifeOSIntentBridge") {
+      LifeOSIntentBridge.shared.register(with: registrar)
+    }
+    if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "LifeOSNotifications") {
+      notificationScheduler.register(with: registrar)
+    }
+    if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "LifeOSWidgetIntegration") {
+      LifeOSSystemIntegration.shared.register(with: registrar)
     }
   }
 
@@ -154,9 +177,13 @@ import UIKit
     healthStore.requestAuthorization(toShare: [], read: healthTypes()) { success, error in
       DispatchQueue.main.async {
         if let error {
+          // 把 domain/code 一起带出去：缺 entitlement 时系统只说
+          // "Missing com.apple.developer.healthkit entitlement"，
+          // 但没有错误码就很难和「用户拒绝」区分开。
+          let ns = error as NSError
           result(FlutterError(
             code: "permission_failed",
-            message: error.localizedDescription,
+            message: "\(ns.localizedDescription) [\(ns.domain) \(ns.code)]",
             details: nil
           ))
           return
@@ -185,7 +212,11 @@ import UIKit
 
   // MARK: - Reading
 
-  private func readHealth(days: Int, result: @escaping FlutterResult) {
+  private func readHealth(
+    days: Int,
+    cursorKey: String,
+    result: @escaping FlutterResult
+  ) {
     guard HKHealthStore.isHealthDataAvailable() else {
       result(FlutterError(
         code: "unavailable",
@@ -197,11 +228,24 @@ import UIKit
 
     let calendar = Calendar.current
     let today = calendar.startOfDay(for: Date())
-    guard let start = calendar.date(byAdding: .day, value: -(days - 1), to: today),
+    guard let requestedStart = calendar.date(byAdding: .day, value: -(days - 1), to: today),
           let end = calendar.date(byAdding: .day, value: 1, to: today) else {
       result([])
       return
     }
+
+    let defaults = UserDefaults.standard
+    let previousSync = defaults.object(forKey: cursorKey) as? Date
+    var start = requestedStart
+    if let previousSync, previousSync <= Date() {
+      // 累计指标必须从一个完整的自然日算起；回看一天既能补齐昨晚睡眠，
+      // 也能接住 HealthKit 延迟写入的跨午夜样本。
+      let overlap = calendar.startOfDay(
+        for: previousSync.addingTimeInterval(-86_400)
+      )
+      start = max(requestedStart, overlap)
+    }
+    let isBackfill = previousSync == nil
 
     let predicate = HKQuery.predicateForSamples(
       withStart: start,
@@ -212,6 +256,8 @@ import UIKit
     let group = DispatchGroup()
     let lock = NSLock()
     var values: [String: [String: Double]] = [:]
+    var hadReadFailure = false
+    var latestHeartRate: (value: Double, at: Date, source: String)?
 
     func dayKey(_ date: Date) -> String {
       let parts = calendar.dateComponents([.year, .month, .day], from: date)
@@ -233,7 +279,15 @@ import UIKit
       lock.unlock()
     }
 
-    /// 对「可累加」指标用累计求和，对心率这类「离散」指标用平均值。
+    func markFailure() {
+      lock.lock()
+      hadReadFailure = true
+      lock.unlock()
+    }
+
+    /// HealthKit 会把 iPhone、Watch 和第三方 App 的样本放在一起。
+    /// 先按来源拆开再按天聚合：累计值取单一主来源，避免同一段路算两遍；
+    /// 心率则对各来源平均值再做等权平均，避免设备多的来源放大权重。
     func queryQuantity(
       _ identifier: HKQuantityTypeIdentifier,
       key: String,
@@ -246,25 +300,35 @@ import UIKit
       let query = HKStatisticsCollectionQuery(
         quantityType: type,
         quantitySamplePredicate: predicate,
-        options: option,
+        options: [option, .separateBySource],
         anchorDate: start,
         intervalComponents: DateComponents(day: 1)
       )
-      query.initialResultsHandler = { _, collection, _ in
+      query.initialResultsHandler = { _, collection, error in
+        if error != nil {
+          markFailure()
+        }
         collection?.enumerateStatistics(from: start, to: end) { statistics, _ in
-          let quantity: HKQuantity?
+          var quantity: Double?
           if option.contains(.cumulativeSum) {
-            quantity = statistics.sumQuantity()
+            let sourceValues = (statistics.sources ?? []).compactMap {
+              statistics.sumQuantity(for: $0)?.doubleValue(for: unit)
+            }
+            quantity = sourceValues.max()
+              ?? statistics.sumQuantity()?.doubleValue(for: unit)
           } else if option.contains(.discreteAverage) {
-            quantity = statistics.averageQuantity()
-          } else {
-            quantity = nil
+            let sourceValues = (statistics.sources ?? []).compactMap {
+              statistics.averageQuantity(for: $0)?.doubleValue(for: unit)
+            }
+            quantity = sourceValues.isEmpty
+              ? statistics.averageQuantity()?.doubleValue(for: unit)
+              : sourceValues.reduce(0, +) / Double(sourceValues.count)
           }
-          if let quantity {
+          if let quantity, quantity.isFinite {
             addValue(
               key,
               date: statistics.startDate,
-              value: quantity.doubleValue(for: unit) * multiplier
+              value: quantity * multiplier
             )
           }
         }
@@ -311,7 +375,10 @@ import UIKit
         predicate: sleepPredicate,
         limit: HKObjectQueryNoLimit,
         sortDescriptors: [NSSortDescriptor(key: HKSampleSortIdentifierStartDate, ascending: true)]
-      ) { _, samples, _ in
+      ) { _, samples, error in
+        if error != nil {
+          markFailure()
+        }
         let categories = (samples as? [HKCategorySample]) ?? []
         let asleep = categories.filter { sample in
           let value = sample.value
@@ -355,7 +422,56 @@ import UIKit
       healthStore.execute(query)
     }
 
+    if let heartRateType = HKObjectType.quantityType(forIdentifier: .heartRate) {
+      group.enter()
+      let latestQuery = HKSampleQuery(
+        sampleType: heartRateType,
+        predicate: predicate,
+        limit: 1,
+        sortDescriptors: [
+          NSSortDescriptor(key: HKSampleSortIdentifierEndDate, ascending: false),
+        ]
+      ) { _, samples, error in
+        if error != nil {
+          markFailure()
+        }
+        if let sample = (samples as? [HKQuantitySample])?.first {
+          let unit = HKUnit.count().unitDivided(by: .minute())
+          let value = sample.quantity.doubleValue(for: unit)
+          if value.isFinite, value > 0 {
+            let revision = sample.sourceRevision
+            let identity = [
+              revision.source.name,
+              revision.source.bundleIdentifier,
+              revision.productType ?? "",
+            ].joined(separator: " ").lowercased()
+            let source: String
+            if identity.contains("watch") {
+              source = "Apple Watch"
+            } else if identity.contains("iphone") || identity.contains("phone") {
+              source = "iPhone"
+            } else {
+              source = revision.source.name.isEmpty
+                ? "HealthKit"
+                : revision.source.name
+            }
+            lock.lock()
+            latestHeartRate = (value, sample.endDate, source)
+            lock.unlock()
+          }
+        }
+        group.leave()
+      }
+      healthStore.execute(latestQuery)
+    }
+
     group.notify(queue: .main) {
+      let formatter = ISO8601DateFormatter()
+      formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+      lock.lock()
+      let latest = latestHeartRate
+      let readFailed = hadReadFailure
+      lock.unlock()
       let summaries = values.compactMap { day, item -> [String: Any]? in
         guard item.values.contains(where: { $0 > 0 }) else { return nil }
         var summary: [String: Any] = [
@@ -375,16 +491,32 @@ import UIKit
         if let resting = item["resting_hr"], resting > 0 {
           summary["resting_hr"] = resting
         }
+        if let latest,
+           day == dayKey(latest.at) {
+          summary["latest_hr"] = latest.value
+          summary["latest_hr_at"] = formatter.string(from: latest.at)
+          summary["latest_hr_source"] = latest.source
+        }
         return summary
       }.sorted {
         ($0["date"] as? String ?? "") > ($1["date"] as? String ?? "")
       }
 
-      let defaults = UserDefaults.standard
-      defaults.set(summaries.count, forKey: self.daysKey)
+      if isBackfill {
+        defaults.set(summaries.count, forKey: self.daysKey)
+      } else {
+        defaults.set(
+          max(defaults.integer(forKey: self.daysKey), summaries.count),
+          forKey: self.daysKey
+        )
+      }
       defaults.set(summaries.first?["date"] as? String, forKey: self.lastDayKey)
       if !summaries.isEmpty {
         defaults.set(true, forKey: self.dataSeenKey)
+        if !readFailed {
+          // 只有完整读完才推进游标；失败或还没读到数据时下次仍会回补。
+          defaults.set(Date(), forKey: cursorKey)
+        }
       }
       result(summaries)
     }

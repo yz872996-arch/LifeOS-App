@@ -1,41 +1,53 @@
 import 'dart:math' as math;
 
-import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/theme/app_theme.dart';
 import '../../../core/ui/format.dart';
 import '../../../core/ui/liquid_glass.dart';
+import '../../../core/ui/motion.dart';
+import '../data/dashboard_repository.dart';
+import '../domain/energy_math.dart';
 import '../domain/overview.dart';
+import 'greeting.dart';
 import 'overview_advice.dart';
 
-/// 概览页顶部的「今日能量」主卡。
+/// 概览页顶部的 Today 主卡。
 ///
-/// 左侧回答「今天吃了多少」，右侧圆环统计包含基础代谢的总消耗；
-/// 下方拆开基础代谢、锻炼和步数，AI 建议只占一条安静注脚。
-class TodayEnergyCard extends StatelessWidget {
+/// 左侧回答「今天吃了多少」，右侧圆环统计不含基础代谢的活动消耗；
+/// 下方拆开基础代谢、锻炼和步数，双击可看全部消耗明细。
+class TodayEnergyCard extends ConsumerWidget {
   const TodayEnergyCard({
     super.key,
     required this.overview,
     this.insight,
     this.onEdit,
     this.onEditProfile,
+    this.onDoubleTap,
   });
 
   final Overview overview;
   final OverviewInsight? insight;
   final VoidCallback? onEdit;
   final VoidCallback? onEditProfile;
+  final VoidCallback? onDoubleTap;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final t = context.tokens;
     final energy = overview.energy;
-    final burned = energy.burned;
-    final activityBurned = energy.activityBurnKcal > 0
-        ? energy.activityBurnKcal
-        : energy.workoutBurned;
-    final burnTarget = (energy.burnTargetKcal ?? 500).toDouble();
+    final goals = ref.watch(userGoalsProvider).value;
+    final breakdown = computeEnergyBreakdown(
+      overview,
+      sex: goals?.sex ?? '',
+      age: goals?.age ?? 0,
+      heightCm: goals?.heightCm ?? 0,
+      weightKg: goals?.weightKg ?? 0,
+    );
+    // 「消耗」只算活动（步数 + 锻炼），基础代谢单列。
+    final burned = breakdown.activeBurn;
+    final burnTarget = breakdown.activityTarget;
     final burnPct = burnTarget <= 0
         ? 0.0
         : (burned / burnTarget).clamp(0.0, 1.0);
@@ -49,11 +61,13 @@ class TodayEnergyCard extends StatelessWidget {
     final waterPct = (waterTarget == null || waterTarget <= 0)
         ? null
         : (water / waterTarget).clamp(0.0, 1.0);
-    final overBudget =
-        intake > 0 && activityBurned > 0 && intake > activityBurned;
+    final allBurn = breakdown.totalBurn ?? breakdown.dailyNeed;
+    final overBudget = intake > 0 && allBurn != null
+        ? intake > allBurn
+        : (intakeTarget != null && intake > intakeTarget);
     final adviceText = mergedAdvice(insight, overview, 'energy');
     final tone = overBudget ? t.danger : t.accent;
-    final title = overview.isToday ? '今日能量' : '当日能量';
+    final title = overview.isToday ? 'Today' : '当日能量';
     final weekday = const [
       '一',
       '二',
@@ -64,197 +78,320 @@ class TodayEnergyCard extends StatelessWidget {
       '日',
     ][overview.date.weekday - 1];
     final dateLine = [
-      if (overview.isToday) '今天',
+      if (overview.isToday) smartGreeting(DateTime.now()),
       '${overview.date.month}月${overview.date.day}日',
       '周$weekday',
     ].join(' · ');
 
-    return ContentSurface(
-      role: ContentSurfaceRole.hero,
-      padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
       onTap: onEdit == null
           ? null
           : () {
-              HapticFeedback.selectionClick();
+              LifeHaptics.fire(LifeHaptic.selection);
               onEdit!();
             },
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              SurfaceIcon(
-                icon: Icons.bolt_rounded,
-                size: 34,
-                iconSize: 19,
-                color: t.amber,
-              ),
-              const SizedBox(width: AppSpacing.sm),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      title,
-                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w700,
-                        height: 1.2,
-                      ),
-                    ),
-                    const SizedBox(height: 1),
-                    Text(
-                      dateLine,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.bodySmall
-                          ?.copyWith(color: t.textMuted, fontSize: 11),
-                    ),
-                  ],
-                ),
-              ),
-              if (onEdit != null)
-                IconButton(
-                  onPressed: () {
-                    HapticFeedback.selectionClick();
-                    onEdit!();
-                  },
-                  icon: const Icon(Icons.tune_rounded, size: 18),
-                  tooltip: '修正今天的记录',
-                  visualDensity: VisualDensity.compact,
-                  color: t.textMuted,
-                ),
-            ],
-          ),
-          const SizedBox(height: AppSpacing.sm),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              Expanded(
-                child: _IntakeBlock(
-                  intake: intake,
-                  target: intakeTarget,
-                  percent: intakePct,
-                  burned: activityBurned,
-                  overBudget: overBudget,
-                  tone: tone,
-                ),
-              ),
-              const SizedBox(width: AppSpacing.sm),
-              Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  _BurnRing(
-                    percent: burnPct,
-                    burned: burned,
-                    target: burnTarget,
-                    color: overBudget ? t.danger : t.amber,
-                  ),
-                  if (overBudget) ...[
-                    const SizedBox(height: 6),
-                    Text(
-                      '今天吃得偏多',
-                      style: TextStyle(
-                        color: t.danger,
-                        fontSize: 10.5,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: 0,
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-            ],
-          ),
-          const SizedBox(height: AppSpacing.md),
-          Container(height: 1, color: t.border.withValues(alpha: 0.36)),
-          const SizedBox(height: AppSpacing.sm),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: _MiniStat(
-                  label: '基础代谢',
-                  value: energy.bmr == null ? '待补全' : fmtNumber(energy.bmr!),
-                  unit: energy.bmr == null ? '' : 'kcal',
-                  detail: energy.bmr == null ? '点此填写身体资料' : '全天静息消耗',
-                  percent: energy.bmr == null ? 0 : 1,
-                  color: t.info,
-                  onTap: onEditProfile,
-                ),
-              ),
-              const SizedBox(width: AppSpacing.sm),
-              Expanded(
-                child: _MiniStat(
-                  label: '锻炼',
-                  value: fmtNumber(energy.exerciseBurnKcal),
-                  unit: 'kcal',
-                  detail: energy.exerciseMinutes > 0
-                      ? '${fmtNumber(energy.exerciseMinutes)} 分钟'
-                      : '暂无锻炼',
-                  percent: burned <= 0 ? 0 : energy.exerciseBurnKcal / burned,
+      onDoubleTap: onDoubleTap,
+      child: ContentSurface(
+        role: ContentSurfaceRole.hero,
+        padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                SurfaceIcon(
+                  icon: Icons.bolt_rounded,
+                  size: 34,
+                  iconSize: 19,
                   color: t.amber,
                 ),
-              ),
-              const SizedBox(width: AppSpacing.sm),
-              Expanded(
-                child: _MiniStat(
-                  label: '步数',
-                  value: fmtNumber(energy.stepsBurnKcal),
-                  unit: 'kcal',
-                  detail: energy.steps > 0
-                      ? '${fmtNumber(energy.steps)} 步'
-                      : '暂无步数',
-                  percent: burned <= 0 ? 0 : energy.stepsBurnKcal / burned,
-                  color: t.accent,
+                const SizedBox(width: AppSpacing.sm),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        title,
+                        style: Theme.of(context).textTheme.titleMedium
+                            ?.copyWith(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w700,
+                              height: 1.2,
+                            ),
+                      ),
+                      const SizedBox(height: 1),
+                      Text(
+                        dateLine,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.bodySmall
+                            ?.copyWith(color: t.textMuted, fontSize: 11),
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-            ],
-          ),
-          const SizedBox(height: AppSpacing.sm),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
+                if (onEdit != null)
+                  IconButton(
+                    onPressed: () {
+                      LifeHaptics.fire(LifeHaptic.selection);
+                      onEdit!();
+                    },
+                    icon: const Icon(Icons.tune_rounded, size: 18),
+                    tooltip: '修正今天的记录',
+                    visualDensity: VisualDensity.compact,
+                    color: t.textMuted,
+                  ),
+              ],
+            ),
+            const SizedBox(height: AppSpacing.sm),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                Expanded(
+                  child: _IntakeBlock(
+                    intake: intake,
+                    target: intakeTarget,
+                    percent: intakePct,
+                  ),
+                ),
+                const SizedBox(width: AppSpacing.sm),
+                Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    _BurnRing(
+                      percent: burnPct,
+                      burned: burned,
+                      target: burnTarget,
+                      color: overBudget ? t.danger : t.amber,
+                    ),
+                    if (overBudget) ...[
+                      const SizedBox(height: 6),
+                      Text(
+                        '今天吃得偏多',
+                        style: TextStyle(
+                          color: t.danger,
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: 0,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ],
+            ),
+            const SizedBox(height: AppSpacing.md),
+            Container(height: 1, color: t.border.withValues(alpha: 0.36)),
+            const SizedBox(height: AppSpacing.sm),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: _MiniStat(
+                    label: '基础代谢',
+                    value: breakdown.basalKcal == null
+                        ? '待补全'
+                        : fmtNumber(breakdown.basalKcal!),
+                    unit: breakdown.basalKcal == null ? '' : 'kcal',
+                    detail: breakdown.basalKcal == null
+                        ? '点此填写身体资料'
+                        : '只计入全部消耗',
+                    percent: breakdown.basalKcal == null ? 0 : 1,
+                    color: t.info,
+                    onTap: onEditProfile,
+                  ),
+                ),
+                const SizedBox(width: AppSpacing.sm),
+                Expanded(
+                  child: _MiniStat(
+                    label: '锻炼',
+                    value: fmtNumber(breakdown.exerciseBurn),
+                    unit: 'kcal',
+                    detail: breakdown.exerciseMinutes > 0
+                        ? '${fmtNumber(breakdown.exerciseMinutes)} 分钟'
+                        : '暂无锻炼',
+                    percent: burned <= 0 ? 0 : breakdown.exerciseBurn / burned,
+                    color: t.amber,
+                  ),
+                ),
+                const SizedBox(width: AppSpacing.sm),
+                Expanded(
+                  child: _MiniStat(
+                    label: '步数',
+                    value: fmtNumber(breakdown.stepBurn),
+                    unit: 'kcal',
+                    detail: breakdown.steps > 0
+                        ? '${fmtNumber(breakdown.steps)} 步'
+                        : '暂无步数',
+                    percent: burned <= 0 ? 0 : breakdown.stepBurn / burned,
+                    color: t.accent,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: AppSpacing.sm),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: _MiniStat(
+                    label: '摄入',
+                    value: fmtNumber(intake),
+                    unit: intakeTarget == null
+                        ? 'kcal'
+                        : '/ ${fmtNumber(intakeTarget)}',
+                    percent: intakePct ?? 0,
+                    color: t.accent,
+                  ),
+                ),
+                const SizedBox(width: AppSpacing.sm),
+                Expanded(
+                  child: _MiniStat(
+                    label: '饮水',
+                    value: fmtNumber(water / 1000, fraction: 1),
+                    unit: waterTarget == null
+                        ? 'L'
+                        : '/ ${fmtNumber(waterTarget / 1000, fraction: 1)}',
+                    percent: waterPct ?? 0,
+                    color: t.info,
+                  ),
+                ),
+                const SizedBox(width: AppSpacing.sm),
+                Expanded(
+                  child: _MiniStat(
+                    label: '活动目标',
+                    value: fmtNumber(burnTarget),
+                    unit: 'kcal',
+                    detail: '已消耗 ${fmtNumber(burned)}',
+                    percent: burnPct,
+                    color: overBudget ? t.danger : t.amber,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: AppSpacing.sm),
+            _AdviceRow(text: adviceText, tone: tone),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// 双击 Today 卡弹出的明细：把步数、锻炼、摄入和全部消耗放在一处。
+Future<void> showEnergyBreakdownSheet(BuildContext context, Overview overview) {
+  final breakdown = computeEnergyBreakdown(overview);
+  return showModalBottomSheet<void>(
+    context: context,
+    useRootNavigator: true,
+    isScrollControlled: true,
+    backgroundColor: Colors.transparent,
+    barrierColor: Colors.black.withValues(alpha: 0.38),
+    builder: (_) =>
+        _EnergyBreakdownSheet(overview: overview, breakdown: breakdown),
+  );
+}
+
+class _EnergyBreakdownSheet extends StatelessWidget {
+  const _EnergyBreakdownSheet({
+    required this.overview,
+    required this.breakdown,
+  });
+
+  final Overview overview;
+  final EnergyBreakdown breakdown;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    final rows = <(String, String)>[
+      ('步数', '${fmtNumber(breakdown.steps)} 步'),
+      ('步数消耗', '${fmtNumber(breakdown.stepBurn)} kcal'),
+      ('锻炼', '${fmtNumber(breakdown.exerciseMinutes)} 分钟'),
+      ('锻炼消耗', '${fmtNumber(breakdown.exerciseBurn)} kcal'),
+      ('摄入', '${fmtNumber(breakdown.intake)} kcal'),
+      ('消耗', '${fmtNumber(breakdown.activeBurn)} kcal'),
+      (
+        '基础代谢',
+        breakdown.basalKcal == null
+            ? '待补全'
+            : '${fmtNumber(breakdown.basalKcal!)} kcal',
+      ),
+      (
+        '全部消耗',
+        breakdown.totalBurn == null
+            ? '待补全'
+            : '${fmtNumber(breakdown.totalBurn!)} kcal',
+      ),
+    ];
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+        child: ContentSurface(
+          role: ContentSurfaceRole.hero,
+          padding: const EdgeInsets.fromLTRB(18, 16, 18, 18),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Expanded(
-                child: _MiniStat(
-                  label: '摄入',
-                  value: fmtNumber(intake),
-                  unit: intakeTarget == null
-                      ? 'kcal'
-                      : '/ ${fmtNumber(intakeTarget)}',
-                  percent: intakePct ?? 0,
-                  color: t.accent,
-                ),
+              Row(
+                children: [
+                  Text(
+                    'Today 明细',
+                    style: Theme.of(context).textTheme.titleMedium
+                        ?.copyWith(fontSize: 17, fontWeight: FontWeight.w700),
+                  ),
+                  const Spacer(),
+                  IconButton(
+                    tooltip: '关闭',
+                    onPressed: () => Navigator.of(context).pop(),
+                    icon: const Icon(Icons.close_rounded, size: 20),
+                    visualDensity: VisualDensity.compact,
+                    color: t.textMuted,
+                  ),
+                ],
               ),
-              const SizedBox(width: AppSpacing.sm),
-              Expanded(
-                child: _MiniStat(
-                  label: '饮水',
-                  value: fmtNumber(water / 1000, fraction: 1),
-                  unit: waterTarget == null
-                      ? 'L'
-                      : '/ ${fmtNumber(waterTarget / 1000, fraction: 1)}',
-                  percent: waterPct ?? 0,
-                  color: t.info,
+              const SizedBox(height: 4),
+              for (var i = 0; i < rows.length; i++) ...[
+                if (i == 4) ...[
+                  const SizedBox(height: 4),
+                  Container(height: 1, color: t.border.withValues(alpha: 0.4)),
+                  const SizedBox(height: 4),
+                ],
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 7),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          rows[i].$1,
+                          style: Theme.of(context).textTheme.bodyMedium
+                              ?.copyWith(color: t.textMuted),
+                        ),
+                      ),
+                      Text(
+                        rows[i].$2,
+                        style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                          fontWeight: FontWeight.w700,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-              const SizedBox(width: AppSpacing.sm),
-              Expanded(
-                child: _MiniStat(
-                  label: '总消耗',
-                  value: fmtNumber(burned),
-                  unit: '/ ${fmtNumber(burnTarget)}',
-                  detail: '含基础代谢',
-                  percent: burnPct,
-                  color: overBudget ? t.danger : t.amber,
-                ),
+              ],
+              const SizedBox(height: 6),
+              Text(
+                '基础代谢不计入消耗，只计入全部消耗。',
+                style: Theme.of(context).textTheme.bodySmall
+                    ?.copyWith(color: t.textMuted),
               ),
             ],
           ),
-          const SizedBox(height: AppSpacing.sm),
-          _AdviceRow(text: adviceText, tone: tone),
-        ],
+        ),
       ),
     );
   }
@@ -265,17 +402,11 @@ class _IntakeBlock extends StatelessWidget {
     required this.intake,
     required this.target,
     required this.percent,
-    required this.burned,
-    required this.overBudget,
-    required this.tone,
   });
 
   final double intake;
   final double? target;
   final double? percent;
-  final double burned;
-  final bool overBudget;
-  final Color tone;
 
   @override
   Widget build(BuildContext context) {
@@ -329,29 +460,6 @@ class _IntakeBlock extends StatelessWidget {
           style: Theme.of(context).textTheme.bodySmall
               ?.copyWith(color: t.textMuted, fontSize: 10.5),
         ),
-        if (intake > 0 && burned > 0) ...[
-          const SizedBox(height: 7),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-            decoration: BoxDecoration(
-              color: tone.withValues(alpha: 0.10),
-              borderRadius: BorderRadius.circular(AppRadius.pill),
-              border: Border.all(color: tone.withValues(alpha: 0.18)),
-            ),
-            child: Text(
-              '${fmtNumber(intake)} ${overBudget ? '>' : '<'} ${fmtNumber(burned)}',
-              maxLines: 1,
-              style: TextStyle(
-                color: tone,
-                fontSize: 11,
-                fontWeight: FontWeight.w700,
-                height: 1.2,
-                letterSpacing: 0,
-                fontFeatures: const [FontFeature.tabularFigures()],
-              ),
-            ),
-          ),
-        ],
       ],
     );
   }

@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../../app/app_frame.dart';
 import '../../../core/app_info.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/ui/life_icons.dart';
 import '../../../core/ui/liquid_glass.dart';
 import '../../../core/ui/motion.dart';
 import '../../../core/ui/user_avatar.dart';
@@ -59,32 +60,18 @@ class SettingsScreen extends ConsumerWidget {
                     child: _SettingsGroup(
                       children: [
                         _SettingsCategoryTile(
-                          icon: Icons.manage_accounts_outlined,
-                          tint: t.accent,
-                          title: '账号与家庭',
-                          subtitle: '个人资料、家庭成员与邀请码',
-                          path: '/settings/user',
-                        ),
-                        _SettingsCategoryTile(
-                          icon: Icons.movie_filter_rounded,
-                          tint: t.info,
-                          title: '外观与动态背景',
-                          subtitle: '壁纸、视频背景与玻璃效果',
-                          path: '/settings/appearance',
-                        ),
-                        _SettingsCategoryTile(
-                          icon: Icons.palette_outlined,
-                          tint: t.amber,
-                          title: '主题与显示',
-                          subtitle: '浅色、深色与文字对比度',
-                          path: '/settings/theme',
-                        ),
-                        _SettingsCategoryTile(
                           icon: Icons.flag_rounded,
                           tint: t.accent,
                           title: '个人目标',
-                          subtitle: '运动消耗、饮水与每日记账限额',
+                          subtitle: '身体资料、运动消耗、饮水与记账限额',
                           path: '/settings/goals',
+                        ),
+                        _SettingsCategoryTile(
+                          icon: Icons.sensors_rounded,
+                          tint: t.info,
+                          title: '数据来源',
+                          subtitle: '设备检测、健康权限与接入方式',
+                          path: '/settings/sources',
                         ),
                       ],
                     ),
@@ -95,11 +82,49 @@ class SettingsScreen extends ConsumerWidget {
                     child: _SettingsGroup(
                       children: [
                         _SettingsCategoryTile(
-                          icon: Icons.sensors_rounded,
+                          icon: Icons.palette_outlined,
+                          tint: t.amber,
+                          title: '主题与显示',
+                          subtitle: '深色模式、动态背景与玻璃效果',
+                          path: '/settings/theme',
+                        ),
+                        _SettingsCategoryTile(
+                          icon: Icons.movie_filter_rounded,
                           tint: t.info,
-                          title: '数据来源',
-                          subtitle: '设备检测、健康权限与接入方式',
-                          path: '/settings/sources',
+                          title: '动态背景',
+                          subtitle: '壁纸、视频背景与模糊强度',
+                          path: '/settings/appearance',
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: AppSpacing.md),
+                  ScrollReveal(
+                    order: 3,
+                    child: _SettingsGroup(
+                      children: [
+                        _SettingsCategoryTile(
+                          icon: Icons.shield_outlined,
+                          tint: t.info,
+                          title: 'AI 与隐私',
+                          subtitle: '账户隔离、AI 缓存与本机缓存',
+                          path: '/settings/privacy',
+                        ),
+                        _SettingsCategoryTile(
+                          icon: Icons.widgets_outlined,
+                          tint: t.ambientB,
+                          title: '系统集成',
+                          subtitle: '本地提醒、小组件与实时活动',
+                          path: '/settings/system',
+                        ),
+                        _SettingsCategoryTile(
+                          icon: Theme.of(context).platform == TargetPlatform.iOS
+                              ? LifeIcons.report
+                              : Icons.description_outlined,
+                          tint: t.info,
+                          title: '健康报告',
+                          subtitle: '在本机生成 CSV，可自行选择日期范围',
+                          path: '/settings/report',
                         ),
                         _SettingsCategoryTile(
                           icon: Icons.system_update_alt_rounded,
@@ -108,19 +133,12 @@ class SettingsScreen extends ConsumerWidget {
                           subtitle: '检查版本并获取最新客户端',
                           path: '/settings/updates',
                         ),
-                        _SettingsCategoryTile(
-                          icon: Icons.shield_outlined,
-                          tint: t.info,
-                          title: 'AI 与隐私',
-                          subtitle: '账户隔离、AI 缓存与本机缓存',
-                          path: '/settings/privacy',
-                        ),
                       ],
                     ),
                   ),
                   const SizedBox(height: AppSpacing.md),
                   ScrollReveal(
-                    order: 3,
+                    order: 4,
                     child: _SettingsGroup(
                       role: ContentSurfaceRole.notice,
                       children: [

@@ -1,7 +1,3 @@
-import 'dart:convert';
-import 'dart:math';
-
-import 'package:crypto/crypto.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/api/api_client.dart';
@@ -24,7 +20,7 @@ class ServerUrlController extends Notifier<String> {
         AppConfig.defaultBaseUrl;
   }
 
-  /// 配对成功后由会话层直接写入，避免重复落盘。
+  /// 登录成功后由会话层直接写入，避免重复落盘。
   void applyLoaded(String url) {
     state = ApiClient.normalizeBaseUrl(url);
   }
@@ -32,6 +28,7 @@ class ServerUrlController extends Notifier<String> {
   Future<void> save(String url) async {
     final normalized = ApiClient.normalizeBaseUrl(url);
     await ref.read(tokenStoreProvider).saveServerUrl(normalized);
+    ref.read(sessionLeaseProvider.notifier).refresh();
     state = normalized;
   }
 }
@@ -48,18 +45,6 @@ final apiClientProvider = Provider<ApiClient>((ref) {
 final authRepositoryProvider = Provider<AuthRepository>(
   (ref) => AuthRepository(ref),
 );
-
-class PairResult {
-  const PairResult({
-    required this.token,
-    required this.device,
-    required this.baseUrl,
-  });
-
-  final String token;
-  final Device device;
-  final String baseUrl;
-}
 
 class SessionResult {
   const SessionResult({
@@ -99,64 +84,10 @@ class FamilySnapshot {
   final List<FamilyMember> members;
 }
 
-class JoinTicket {
-  const JoinTicket({
-    required this.token,
-    required this.requestId,
-    required this.pollSecret,
-    required this.expiresAt,
-    required this.pollInterval,
-    required this.baseUrl,
-  });
-
-  final String token;
-  final String requestId;
-  final String pollSecret;
-  final DateTime expiresAt;
-  final Duration pollInterval;
-  final String baseUrl;
-}
-
-class JoinPollResult {
-  const JoinPollResult({required this.status, this.device});
-
-  final String status;
-  final Device? device;
-}
-
 class AuthRepository {
   AuthRepository(this._ref);
 
   final Ref _ref;
-
-  Future<PairResult> pair({
-    required String baseUrl,
-    required String code,
-    required String deviceName,
-    required String platform,
-  }) async {
-    final normalized = ApiClient.normalizeBaseUrl(baseUrl);
-    final client = ApiClient(baseUrl: normalized);
-    try {
-      final json = await client.postJson(
-        '/api/v1/auth/pair',
-        data: {'code': code, 'device_name': deviceName, 'platform': platform},
-        authenticated: false,
-      );
-      final token = (json['token'] ?? '').toString();
-      final deviceJson = json['device'];
-      if (token.isEmpty || deviceJson is! Map) {
-        throw const ApiFailure(ApiFailureKind.badResponse, '配对响应不完整，请确认服务器版本');
-      }
-      return PairResult(
-        token: token,
-        device: Device.fromJson(Map<String, dynamic>.from(deviceJson)),
-        baseUrl: normalized,
-      );
-    } finally {
-      client.close();
-    }
-  }
 
   Future<SessionResult> login({
     required String baseUrl,
@@ -312,84 +243,11 @@ class AuthRepository {
     }
     return UserProfile.fromJson(Map<String, dynamic>.from(userJson));
   }
-
-  Future<JoinTicket> requestJoin({
-    required String baseUrl,
-    required String deviceName,
-    required String platform,
-  }) async {
-    final normalized = ApiClient.normalizeBaseUrl(baseUrl);
-    final token = _newDeviceToken();
-    final tokenHash = sha256.convert(utf8.encode(token)).toString();
-    final client = ApiClient(baseUrl: normalized);
-    try {
-      final json = await client.postJson(
-        '/api/v1/auth/join',
-        data: {
-          'device_name': deviceName,
-          'platform': platform,
-          'token_hash': tokenHash,
-        },
-        authenticated: false,
-      );
-      final requestId = (json['request_id'] ?? '').toString();
-      final pollSecret = (json['poll_secret'] ?? '').toString();
-      final expiresAt = parseServerDateTime(json['expires_at']);
-      if (requestId.isEmpty || pollSecret.isEmpty || expiresAt == null) {
-        throw const ApiFailure(ApiFailureKind.badResponse, '服务器没有返回完整的加入申请');
-      }
-      final parsedSeconds = int.tryParse(
-        '${json['poll_interval_seconds'] ?? 2}',
-      );
-      final seconds = (parsedSeconds ?? 2).clamp(1, 10);
-      return JoinTicket(
-        token: token,
-        requestId: requestId,
-        pollSecret: pollSecret,
-        expiresAt: expiresAt,
-        pollInterval: Duration(seconds: seconds),
-        baseUrl: normalized,
-      );
-    } finally {
-      client.close();
-    }
-  }
-
-  Future<JoinPollResult> joinStatus({
-    required String baseUrl,
-    required String requestId,
-    required String pollSecret,
-  }) async {
-    final client = ApiClient(baseUrl: ApiClient.normalizeBaseUrl(baseUrl));
-    try {
-      final json = await client.postJson(
-        '/api/v1/auth/join/status',
-        data: {'request_id': requestId, 'poll_secret': pollSecret},
-        authenticated: false,
-      );
-      final status = (json['status'] ?? '').toString();
-      final deviceJson = json['device'];
-      return JoinPollResult(
-        status: status,
-        device: deviceJson is Map
-            ? Device.fromJson(Map<String, dynamic>.from(deviceJson))
-            : null,
-      );
-    } finally {
-      client.close();
-    }
-  }
-
-  String _newDeviceToken() {
-    final random = Random.secure();
-    final bytes = List<int>.generate(32, (_) => random.nextInt(256));
-    return 'los_${base64UrlEncode(bytes).replaceAll('=', '')}';
-  }
 }
 
 /// 服务端历史版本返回 `YYYY-MM-DD HH:MM:SS`，没有时区，那是**服务器**本地
-/// 时间（Asia/Shanghai）。按本机时区解释会在跨时区设备上把邀请码和加入
-/// 申请的过期时间算偏几个小时，所以这里按服务器偏移还原成绝对时间。
+/// 时间（Asia/Shanghai）。按本机时区解释会在跨时区设备上把邀请码的过期
+/// 时间算偏几个小时，所以这里按服务器偏移还原成绝对时间。
 ///
 /// 新版本带 `Z` 或 `+08:00` 之类偏移量，直接按绝对时间解析。
 const Duration serverUtcOffset = Duration(hours: 8);

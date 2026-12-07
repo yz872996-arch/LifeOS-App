@@ -1,16 +1,21 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/physics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../../../app/app_frame.dart';
 import '../../../../core/api/api_failure.dart';
 import '../../../../core/ui/adaptive_date_picker.dart';
 import '../../../../core/ui/format.dart';
+import '../../../../core/ui/life_icons.dart';
 import '../../../../core/ui/liquid_glass.dart';
 import '../../../../core/ui/motion.dart';
 import '../../../auth/application/session.dart';
+import '../../application/data_freshness.dart';
 import '../../application/overview_controller.dart';
 import '../../data/dashboard_repository.dart';
+import '../../domain/energy_math.dart';
 import '../../domain/overview.dart';
+import '../greeting.dart';
 import '../overview_advice.dart';
 import '../overview_widgets.dart';
 
@@ -23,6 +28,12 @@ class IosOverviewScreen extends ConsumerWidget {
     final session = ref.watch(sessionProvider).value;
     final overviewAsync = ref.watch(effectiveOverviewProvider);
     final offline = session?.offline ?? false;
+    final offlineNotice = offline
+        ? offlineNoticeText(
+            failure: session?.notice,
+            syncedAt: ref.watch(lastSyncedAtProvider),
+          )
+        : null;
 
     return overviewAsync.when(
       loading: () => const _IosLoadingSkeleton(),
@@ -34,9 +45,8 @@ class IosOverviewScreen extends ConsumerWidget {
       ),
       data: (overview) => _IosOverviewBody(
         overview: overview,
-        offline: offline,
-        onPickDay: (day) =>
-            ref.read(selectedDayProvider.notifier).select(day),
+        offlineNotice: offlineNotice,
+        onPickDay: (day) => ref.read(selectedDayProvider.notifier).select(day),
         onOpenMetric: (metric) =>
             openMetricOrHint(context, metric, overview.date),
       ),
@@ -47,13 +57,13 @@ class IosOverviewScreen extends ConsumerWidget {
 class _IosOverviewBody extends ConsumerWidget {
   const _IosOverviewBody({
     required this.overview,
-    required this.offline,
+    required this.offlineNotice,
     required this.onPickDay,
     required this.onOpenMetric,
   });
 
   final Overview overview;
-  final bool offline;
+  final String? offlineNotice;
   final ValueChanged<DateTime> onPickDay;
   final ValueChanged<Metric> onOpenMetric;
 
@@ -69,92 +79,99 @@ class _IosOverviewBody extends ConsumerWidget {
           ),
         )
         .value;
-
-    final metrics = overview.metrics
-        .where((metric) => metric.value != null)
-        .toList(growable: false);
+    final goals = ref.watch(userGoalsProvider).value;
+    final breakdown = computeEnergyBreakdown(
+      overview,
+      sex: goals?.sex ?? '',
+      age: goals?.age ?? 0,
+      heightCm: goals?.heightCm ?? 0,
+      weightKg: goals?.weightKg ?? 0,
+    );
 
     // 顶部：安全区（状态栏 + 灵动岛）之后再让出悬浮导航栏的高度。
     return _IosBackdrop(
       child: SafeArea(
         bottom: false,
         child: ListView(
-        physics: const AlwaysScrollableScrollPhysics(),
-        padding: EdgeInsets.fromLTRB(
-          _IosSpacing.page,
-          44 + _IosSpacing.lg,
-          _IosSpacing.page,
-          MediaQuery.viewPaddingOf(context).bottom + 56 + _IosSpacing.xl,
-        ),
-        children: [
-          if (offline) ...[
-            _IosInlineNotice(
-              icon: Icons.wifi_off_rounded,
-              text: '当前离线，显示的是最近一次同步的数据',
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: EdgeInsets.fromLTRB(
+            _IosSpacing.page,
+            AppFrame.iosTopBarHeight(context) + _IosSpacing.lg,
+            _IosSpacing.page,
+            MediaQuery.viewPaddingOf(context).bottom +
+                AppFrame.iosBottomBarHeight(context) +
+                _IosSpacing.xl,
+          ),
+          children: [
+            if (offlineNotice != null) ...[
+              _IosInlineNotice(icon: LifeIcons.offline, text: offlineNotice!),
+              const SizedBox(height: _IosSpacing.md),
+            ],
+            ScrollReveal(
+              order: 0,
+              offset: 18,
+              scaleFrom: 0.99,
+              child: _IosDateRow(
+                day: overview.date,
+                isToday: overview.isToday,
+                greeting: smartGreeting(ref.watch(greetingNowProvider)()),
+                onTap: () => _pickDay(context),
+              ),
             ),
             const SizedBox(height: _IosSpacing.md),
-          ],
-          ScrollReveal(
-            order: 0,
-            offset: 18,
-            scaleFrom: 0.99,
-            child: _IosDateRow(
-              day: overview.date,
-              isToday: overview.isToday,
-              onTap: () => _pickDay(context),
-            ),
-          ),
-          const SizedBox(height: _IosSpacing.md),
-          ScrollReveal(
-            order: 1,
-            offset: 30,
-            scaleFrom: 0.972,
-            child: _IosEnergyCard(overview: overview),
-          ),
-          const SizedBox(height: _IosSpacing.xl),
-          _IosSectionHeader(title: '生命体征'),
-          const SizedBox(height: _IosSpacing.sm),
-          ScrollReveal(
-            order: 2,
-            offset: 26,
-            scaleFrom: 0.976,
-            child: _IosVitalsRow(
-              overview: overview,
-              onOpen: (metric) => onOpenMetric(metric),
-            ),
-          ),
-          const SizedBox(height: _IosSpacing.xl),
-          _IosSectionHeader(title: '睡眠'),
-          const SizedBox(height: _IosSpacing.sm),
-          ScrollReveal(
-            order: 3,
-            offset: 24,
-            scaleFrom: 0.978,
-            child: _IosSleepCard(overview: overview),
-          ),
-          if (metrics.isNotEmpty) ...[
-            const SizedBox(height: _IosSpacing.xl),
-            _IosSectionHeader(title: '身体指标'),
-            const SizedBox(height: _IosSpacing.sm),
             ScrollReveal(
-              order: 4,
+              order: 1,
+              offset: 30,
+              scaleFrom: 0.972,
+              child: _IosEnergyCard(
+                overview: overview,
+                breakdown: breakdown,
+                onOpen: () => _showEnergySheet(context, breakdown),
+              ),
+            ),
+            const SizedBox(height: _IosSpacing.xl),
+            ScrollReveal(
+              order: 2,
+              offset: 26,
+              scaleFrom: 0.976,
+              child: _IosVitalsRow(
+                overview: overview,
+                onOpen: (metric) => onOpenMetric(metric),
+              ),
+            ),
+            const SizedBox(height: _IosSpacing.xl),
+            ScrollReveal(
+              order: 3,
               offset: 24,
               scaleFrom: 0.978,
-              child: _IosMetricTiles(metrics: metrics, onOpen: onOpenMetric),
+              child: _IosSleepCard(overview: overview),
+            ),
+            const SizedBox(height: _IosSpacing.xl),
+            ScrollReveal(
+              order: 4,
+              offset: 22,
+              scaleFrom: 0.98,
+              child: _IosAdviceCard(
+                text: mergedAdvice(insight, overview, 'energy'),
+              ),
             ),
           ],
-          const SizedBox(height: _IosSpacing.xl),
-          ScrollReveal(
-            order: 5,
-            offset: 22,
-            scaleFrom: 0.98,
-            child: _IosAdviceCard(
-              text: mergedAdvice(insight, overview, 'energy'),
-            ),
-          ),
-        ],
         ),
       ),
+    );
+  }
+
+  Future<void> _showEnergySheet(
+    BuildContext context,
+    EnergyBreakdown breakdown,
+  ) {
+    return showModalBottomSheet<void>(
+      context: context,
+      useRootNavigator: true,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      barrierColor: Colors.black.withValues(alpha: 0.32),
+      builder: (_) => _IosEnergySheet(overview: overview, breakdown: breakdown),
     );
   }
 
@@ -238,7 +255,7 @@ TextStyle _iosText(
     fontWeight: weight,
     color: color,
     height: height,
-    letterSpacing: size >= 20 ? -0.4 : -0.1,
+    letterSpacing: 0,
     fontFeatures: tabular ? const [FontFeature.tabularFigures()] : null,
   );
 }
@@ -271,38 +288,17 @@ class _IosCard extends StatelessWidget {
   }
 }
 
-class _IosSectionHeader extends StatelessWidget {
-  const _IosSectionHeader({required this.title});
-
-  final String title;
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = _IosPalette.of(context);
-    return Padding(
-      padding: const EdgeInsets.only(left: 4, bottom: 2),
-      child: Text(
-        title,
-        style: _iosText(
-          context,
-          13,
-          weight: FontWeight.w600,
-          color: palette.primary.withValues(alpha: 0.55),
-        ),
-      ),
-    );
-  }
-}
-
 class _IosDateRow extends StatelessWidget {
   const _IosDateRow({
     required this.day,
     required this.isToday,
+    required this.greeting,
     required this.onTap,
   });
 
   final DateTime day;
   final bool isToday;
+  final String greeting;
   final VoidCallback onTap;
 
   @override
@@ -313,11 +309,13 @@ class _IosDateRow extends StatelessWidget {
       child: GestureDetector(
         onTap: onTap,
         behavior: HitTestBehavior.opaque,
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
+        child: Wrap(
+          crossAxisAlignment: WrapCrossAlignment.end,
+          spacing: 6,
+          runSpacing: 2,
           children: [
             Text(
-              isToday ? '今天' : fmtDayHeader(day),
+              isToday ? greeting : fmtDayHeader(day),
               style: _iosText(
                 context,
                 22,
@@ -325,13 +323,11 @@ class _IosDateRow extends StatelessWidget {
                 color: palette.primary,
               ),
             ),
-            if (isToday) ...[
-              const SizedBox(width: 6),
+            if (isToday)
               Text(
                 fmtDayHeader(day),
                 style: _iosText(context, 13, color: palette.tertiary),
               ),
-            ],
           ],
         ),
       ),
@@ -340,163 +336,155 @@ class _IosDateRow extends StatelessWidget {
 }
 
 class _IosEnergyCard extends StatelessWidget {
-  const _IosEnergyCard({required this.overview});
+  const _IosEnergyCard({
+    required this.overview,
+    required this.breakdown,
+    required this.onOpen,
+  });
 
   final Overview overview;
+  final EnergyBreakdown breakdown;
+  final VoidCallback onOpen;
 
   @override
   Widget build(BuildContext context) {
     final palette = _IosPalette.of(context);
     final energy = overview.energy;
-    final intake = energy.intake;
-    final burned = energy.activityBurnKcal > 0
-        ? energy.activityBurnKcal
-        : energy.burned;
-    final over = intake > burned;
-    final diff = (intake - burned).abs();
+    final intake = breakdown.intake;
+    // 圆环的活动消耗不含基础代谢；但判断“吃多了”要和全部消耗比。
+    final burned = breakdown.activeBurn;
     final target = energy.targetKcal ?? energy.tdee;
+    final allBurn = breakdown.totalBurn ?? breakdown.dailyNeed;
+    final over = allBurn != null ? intake > allBurn : false;
+    final intakeRemaining = target != null
+        ? target - intake
+        : (allBurn != null ? allBurn - intake : 0.0);
+    final centerValue = intakeRemaining.abs();
+    final centerLabel = intakeRemaining >= 0 ? '剩余' : '超出';
     final intakeProgress = target == null || target <= 0
         ? 0.0
         : (intake / target).clamp(0.0, 1.0);
-    final burnTarget = energy.activityBurnTargetKcal ?? energy.burnTargetKcal;
-    final burnProgress = burnTarget == null || burnTarget <= 0
+    // 圆环只对比活动消耗与个性化活动目标，基础代谢不参与，避免 BMR 一加就满环。
+    final burnTarget = breakdown.activityTarget;
+    final burnProgress = burnTarget <= 0
         ? 0.0
         : (burned / burnTarget).clamp(0.0, 1.0);
-    final exerciseProgress = (energy.exerciseMinutes / 30).clamp(0.0, 1.0);
+    final exerciseProgress = (breakdown.exerciseMinutes / 30).clamp(0.0, 1.0);
 
-    return _IosCard(
-      strong: true,
-      radius: 24,
-      padding: const EdgeInsets.fromLTRB(18, 18, 18, 16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  '今日能量',
-                  style: _iosText(
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onLongPress: onOpen,
+      onDoubleTap: onOpen,
+      child: _IosCard(
+        strong: true,
+        radius: 24,
+        padding: const EdgeInsets.fromLTRB(18, 18, 18, 16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    overview.isToday ? 'Today' : '当日能量',
+                    style: _iosText(
+                      context,
+                      17,
+                      weight: FontWeight.w600,
+                      color: palette.primary,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 14),
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final ring = _IosEnergyRing(
+                  intake: intakeProgress,
+                  burn: burnProgress,
+                  exercise: exerciseProgress,
+                  centerValue: centerValue,
+                  centerLabel: centerLabel,
+                  track: palette.separator,
+                  labelStyle: _iosText(
                     context,
-                    17,
+                    9,
                     weight: FontWeight.w600,
+                    color: palette.tertiary,
+                  ),
+                  valueStyle: _iosText(
+                    context,
+                    22,
+                    weight: FontWeight.w700,
                     color: palette.primary,
+                    tabular: true,
                   ),
-                ),
-              ),
-              Text(
-                over ? '摄入 > 消耗' : '消耗 > 摄入',
-                style: _iosText(
-                  context,
-                  13,
-                  weight: FontWeight.w600,
-                  color: over ? const Color(0xFFFF9F0A) : palette.tint,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 14),
-          LayoutBuilder(
-            builder: (context, constraints) {
-              final ring = SizedBox(
-                width: 124,
-                height: 124,
-                child: Stack(
-                  alignment: Alignment.center,
-                  children: [
-                    CustomPaint(
-                      size: const Size.square(124),
-                      painter: _IosRingPainter(
-                        intake: intakeProgress,
-                        burn: burnProgress,
-                        exercise: exerciseProgress,
-                        track: palette.separator,
-                      ),
-                    ),
-                    // 内圈留给数字的空间有限：4 位数或大字号时等比缩小，
-                    // 避免文字压在绿色圆环上。
-                    SizedBox(
-                      width: 54,
-                      child: FittedBox(
-                        fit: BoxFit.scaleDown,
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              fmtNumber(diff),
-                              style: _iosText(
-                                context,
-                                24,
-                                weight: FontWeight.w700,
-                                color: palette.primary,
-                                tabular: true,
-                              ),
-                            ),
-                            Text(
-                              '千卡',
-                              style: _iosText(
-                                context,
-                                11,
-                                color: palette.secondary,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              );
-              final stats = Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  _IosEnergyStat(
-                    label: '摄入',
-                    value: intake,
-                    color: const Color(0xFFFF453A),
+                  unitStyle: _iosText(
+                    context,
+                    11,
+                    color: palette.secondary,
                   ),
-                  const SizedBox(height: 10),
-                  _IosEnergyStat(
-                    label: '活动消耗',
-                    value: burned,
-                    color: const Color(0xFFFF9F0A),
-                  ),
-                  const SizedBox(height: 10),
-                  _IosEnergyStat(
-                    label: '锻炼',
-                    value: energy.exerciseMinutes,
-                    unit: '分钟',
-                    color: const Color(0xFF30D158),
-                  ),
-                ],
-              );
-              // 320pt 时并排会把「活动消耗」挤成省略号，窄屏改为上下布局。
-              if (constraints.maxWidth < 260) {
-                return Column(
+                );
+                final stats = Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Center(child: ring),
-                    const SizedBox(height: 16),
-                    stats,
+                    _IosEnergyStat(
+                      label: '摄入',
+                      value: intake,
+                      color: const Color(0xFFFF453A),
+                    ),
+                    const SizedBox(height: 10),
+                    _IosEnergyStat(
+                      label: '消耗',
+                      value: burned,
+                      color: const Color(0xFFFF9F0A),
+                    ),
+                    const SizedBox(height: 10),
+                    _IosEnergyStat(
+                      label: '锻炼',
+                      value: breakdown.exerciseMinutes,
+                      unit: '分钟',
+                      color: const Color(0xFF30D158),
+                    ),
+                    const SizedBox(height: 10),
+                    _IosEnergyStat(
+                      label: '活动目标',
+                      value: burnTarget,
+                      color: palette.tint,
+                    ),
                   ],
                 );
-              }
-              return Row(
-                crossAxisAlignment: CrossAxisAlignment.center,
-                children: [
-                  ring,
-                  const SizedBox(width: 18),
-                  Expanded(child: stats),
-                ],
-              );
-            },
-          ),
-          const SizedBox(height: 14),
-          Text(
-            over ? '今天吃得有点多，晚餐清淡些' : '还有余量，按计划吃就好',
-            style: _iosText(context, 13, color: palette.secondary),
-          ),
-        ],
+                final textScale =
+                    MediaQuery.textScalerOf(context).scale(13) / 13;
+                // 窄屏或大字号时改为上下布局，避免数字和单位互相挤压。
+                if (constraints.maxWidth < 260 || textScale > 1.35) {
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Center(child: ring),
+                      const SizedBox(height: 16),
+                      stats,
+                    ],
+                  );
+                }
+                return Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    ring,
+                    const SizedBox(width: 18),
+                    Expanded(child: stats),
+                  ],
+                );
+              },
+            ),
+            const SizedBox(height: 14),
+            Text(
+              over ? '今天吃得有点多，晚餐清淡些' : '还有余量，按计划吃就好',
+              style: _iosText(context, 13, color: palette.secondary),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -518,7 +506,9 @@ class _IosEnergyStat extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = _IosPalette.of(context);
-    return Row(
+    final largeText = MediaQuery.textScalerOf(context).scale(13) / 13 > 1.35;
+    final labelWidget = Row(
+      mainAxisSize: MainAxisSize.min,
       children: [
         Container(
           width: 8,
@@ -526,7 +516,7 @@ class _IosEnergyStat extends StatelessWidget {
           decoration: BoxDecoration(color: color, shape: BoxShape.circle),
         ),
         const SizedBox(width: 8),
-        Expanded(
+        Flexible(
           child: Text(
             label,
             maxLines: 1,
@@ -534,7 +524,13 @@ class _IosEnergyStat extends StatelessWidget {
             style: _iosText(context, 13, color: palette.secondary),
           ),
         ),
-        const SizedBox(width: 6),
+      ],
+    );
+    final valueWidget = Row(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.baseline,
+      textBaseline: TextBaseline.alphabetic,
+      children: [
         Text(
           fmtNumber(value),
           style: _iosText(
@@ -548,6 +544,156 @@ class _IosEnergyStat extends StatelessWidget {
         const SizedBox(width: 2),
         Text(unit, style: _iosText(context, 11, color: palette.tertiary)),
       ],
+    );
+    if (largeText) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [labelWidget, const SizedBox(height: 2), valueWidget],
+      );
+    }
+    return Row(
+      children: [
+        const SizedBox(width: 16),
+        Expanded(child: labelWidget),
+        const SizedBox(width: 6),
+        valueWidget,
+      ],
+    );
+  }
+}
+
+/// 三段圆环和中心数字用弹簧追值。
+///
+/// 数据刷新时整块不再跳变：弧长和剩余量都从当前显示值追到新值；
+/// 动画中途再次刷新也能接着当时的位置走，不会从零重播。
+class _IosEnergyRing extends StatefulWidget {
+  const _IosEnergyRing({
+    required this.intake,
+    required this.burn,
+    required this.exercise,
+    required this.centerValue,
+    required this.centerLabel,
+    required this.track,
+    required this.labelStyle,
+    required this.valueStyle,
+    required this.unitStyle,
+  });
+
+  final double intake;
+  final double burn;
+  final double exercise;
+  final double centerValue;
+  final String centerLabel;
+  final Color track;
+  final TextStyle labelStyle;
+  final TextStyle valueStyle;
+  final TextStyle unitStyle;
+
+  @override
+  State<_IosEnergyRing> createState() => _IosEnergyRingState();
+}
+
+class _IosEnergyRingState extends State<_IosEnergyRing>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController.unbounded(
+    vsync: this,
+    value: 1,
+  );
+  late double _fromIntake = widget.intake;
+  late double _fromBurn = widget.burn;
+  late double _fromExercise = widget.exercise;
+  late double _fromCenter = widget.centerValue;
+  late double _toIntake = widget.intake;
+  late double _toBurn = widget.burn;
+  late double _toExercise = widget.exercise;
+  late double _toCenter = widget.centerValue;
+
+  static double _mix(double from, double to, double t) =>
+      from + (to - from) * t;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  void didUpdateWidget(covariant _IosEnergyRing oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final changed =
+        widget.intake != _toIntake ||
+        widget.burn != _toBurn ||
+        widget.exercise != _toExercise ||
+        widget.centerValue != _toCenter;
+    if (!changed) return;
+
+    // 从「当前正在显示的值」接着走，动画中途刷新也不会跳。
+    final t = _controller.value;
+    _fromIntake = _mix(_fromIntake, _toIntake, t);
+    _fromBurn = _mix(_fromBurn, _toBurn, t);
+    _fromExercise = _mix(_fromExercise, _toExercise, t);
+    _fromCenter = _mix(_fromCenter, _toCenter, t);
+    _toIntake = widget.intake;
+    _toBurn = widget.burn;
+    _toExercise = widget.exercise;
+    _toCenter = widget.centerValue;
+
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _fromIntake = _toIntake;
+      _fromBurn = _toBurn;
+      _fromExercise = _toExercise;
+      _fromCenter = _toCenter;
+      _controller.value = 1;
+      return;
+    }
+    _controller.value = 0;
+    _controller.animateWith(SpringSimulation(LifeSprings.value, 0, 1, 0));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: 124,
+      height: 124,
+      child: AnimatedBuilder(
+        animation: _controller,
+        builder: (context, _) {
+          final t = _controller.value;
+          return Stack(
+            alignment: Alignment.center,
+            children: [
+              CustomPaint(
+                size: const Size.square(124),
+                painter: _IosRingPainter(
+                  intake: _mix(_fromIntake, _toIntake, t),
+                  burn: _mix(_fromBurn, _toBurn, t),
+                  exercise: _mix(_fromExercise, _toExercise, t),
+                  track: widget.track,
+                ),
+              ),
+              // 内圈留给数字的空间有限：4 位数或大字号时等比缩小，
+              // 避免文字压在绿色圆环上。
+              SizedBox(
+                width: 54,
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(widget.centerLabel, style: widget.labelStyle),
+                      Text(
+                        fmtNumber(_mix(_fromCenter, _toCenter, t)),
+                        style: widget.valueStyle,
+                      ),
+                      Text('千卡', style: widget.unitStyle),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          );
+        },
+      ),
     );
   }
 }
@@ -603,6 +749,361 @@ class _IosRingPainter extends CustomPainter {
       old.intake != intake || old.burn != burn || old.exercise != exercise;
 }
 
+/// Today 卡的明细面板：用卡片拆分摄入、活动消耗、基础代谢和全天目标。
+class _IosEnergySheet extends StatelessWidget {
+  const _IosEnergySheet({required this.overview, required this.breakdown});
+
+  final Overview overview;
+  final EnergyBreakdown breakdown;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = _IosPalette.of(context);
+    final intake = breakdown.intake;
+    final active = breakdown.activeBurn;
+    final total = breakdown.totalBurn;
+    final dailyNeed = breakdown.dailyNeed;
+    final intakeTarget = overview.energy.targetKcal ?? dailyNeed;
+    final remaining = intakeTarget == null ? null : intakeTarget - intake;
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+        child: Container(
+          decoration: BoxDecoration(
+            color: palette.card,
+            borderRadius: BorderRadius.circular(28),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.18),
+                blurRadius: 24,
+                offset: const Offset(0, 10),
+              ),
+            ],
+          ),
+          padding: const EdgeInsets.fromLTRB(20, 16, 20, 18),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxHeight: MediaQuery.sizeOf(context).height * 0.82,
+            ),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              overview.isToday ? 'Today' : '当日能量',
+                              style: _iosText(
+                                context,
+                                20,
+                                weight: FontWeight.w700,
+                                color: palette.primary,
+                              ),
+                            ),
+                            Text(
+                              fmtDayHeader(overview.date),
+                              style: _iosText(
+                                context,
+                                12,
+                                color: palette.tertiary,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: '关闭',
+                        onPressed: () => Navigator.of(context).pop(),
+                        icon: const Icon(LifeIcons.close, size: 20),
+                        visualDensity: VisualDensity.compact,
+                        color: palette.tertiary,
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _IosSheetHero(
+                          label: '摄入',
+                          value: intake,
+                          icon: LifeIcons.intake,
+                          color: const Color(0xFFFF453A),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: _IosSheetHero(
+                          label: '消耗',
+                          value: active,
+                          icon: LifeIcons.activeBurn,
+                          color: const Color(0xFFFF9F0A),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: _IosSheetHero(
+                          label: '全部消耗',
+                          value: total,
+                          icon: LifeIcons.totalBurn,
+                          color: palette.tint,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _IosSheetTile(
+                          label: '步数',
+                          value: fmtNumber(breakdown.steps),
+                          unit: '步',
+                          note: '消耗 ${fmtNumber(breakdown.stepBurn)} 千卡',
+                          icon: LifeIcons.steps,
+                          color: palette.tint,
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: _IosSheetTile(
+                          label: '锻炼',
+                          value: fmtNumber(breakdown.exerciseMinutes),
+                          unit: '分钟',
+                          note: '消耗 ${fmtNumber(breakdown.exerciseBurn)} 千卡',
+                          icon: LifeIcons.exercise,
+                          color: const Color(0xFF30D158),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _IosSheetTile(
+                          label: '基础代谢',
+                          value: breakdown.basalKcal == null
+                              ? '待补全'
+                              : fmtNumber(breakdown.basalKcal),
+                          unit: breakdown.basalKcal == null ? '' : '千卡',
+                          note: '只计入全部消耗',
+                          icon: LifeIcons.basal,
+                          color: palette.secondary,
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: _IosSheetTile(
+                          label: '活动目标',
+                          value: fmtNumber(breakdown.activityTarget),
+                          unit: '千卡',
+                          note: '步数 + 锻炼',
+                          icon: LifeIcons.target,
+                          color: const Color(0xFFFF9F0A),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _IosSheetTile(
+                          label: '今日需要',
+                          value: dailyNeed == null
+                              ? '待补全'
+                              : fmtNumber(dailyNeed),
+                          unit: dailyNeed == null ? '' : '千卡',
+                          note: '基础代谢 + 活动目标',
+                          icon: LifeIcons.calendar,
+                          color: palette.primary,
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: _IosSheetTile(
+                          label: (remaining ?? 0) >= 0 ? '剩余可摄入' : '已超出目标',
+                          value: remaining == null
+                              ? '待补全'
+                              : fmtNumber(remaining.abs()),
+                          unit: remaining == null ? '' : '千卡',
+                          note: intakeTarget == null
+                              ? '补全目标后计算'
+                              : '目标 ${fmtNumber(intakeTarget)} · 已摄入 ${fmtNumber(intake)}',
+                          icon: (remaining ?? 0) >= 0
+                              ? LifeIcons.wallet
+                              : LifeIcons.warning,
+                          color: (remaining ?? 0) >= 0
+                              ? palette.tint
+                              : const Color(0xFFFF9F0A),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _IosSheetHero extends StatelessWidget {
+  const _IosSheetHero({
+    required this.label,
+    required this.value,
+    required this.icon,
+    required this.color,
+  });
+
+  final String label;
+  final double? value;
+  final IconData icon;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = _IosPalette.of(context);
+    return Container(
+      padding: const EdgeInsets.fromLTRB(10, 10, 10, 11),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.10),
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(icon, size: 15, color: color),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: _iosText(context, 11, color: palette.secondary),
+                ),
+                const SizedBox(height: 2),
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    value == null ? '—' : fmtNumber(value),
+                    style: _iosText(
+                      context,
+                      19,
+                      weight: FontWeight.w700,
+                      color: palette.primary,
+                      tabular: true,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _IosSheetTile extends StatelessWidget {
+  const _IosSheetTile({
+    required this.label,
+    required this.value,
+    required this.unit,
+    required this.note,
+    required this.icon,
+    required this.color,
+  });
+
+  final String label;
+  final String value;
+  final String unit;
+  final String note;
+  final IconData icon;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = _IosPalette.of(context);
+    return Container(
+      padding: const EdgeInsets.fromLTRB(12, 11, 12, 11),
+      decoration: BoxDecoration(
+        color: palette.separator.withValues(alpha: 0.22),
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            children: [
+              Icon(icon, size: 14, color: color),
+              const SizedBox(width: 5),
+              Expanded(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: _iosText(context, 12, color: palette.secondary),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.baseline,
+              textBaseline: TextBaseline.alphabetic,
+              children: [
+                Text(
+                  value,
+                  style: _iosText(
+                    context,
+                    19,
+                    weight: FontWeight.w700,
+                    color: palette.primary,
+                    tabular: true,
+                  ),
+                ),
+                if (unit.isNotEmpty) ...[
+                  const SizedBox(width: 3),
+                  Text(
+                    unit,
+                    style: _iosText(context, 10, color: palette.tertiary),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          const SizedBox(height: 3),
+          Text(
+            note,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: _iosText(context, 10, color: palette.tertiary),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _IosVitalsRow extends StatelessWidget {
   const _IosVitalsRow({required this.overview, required this.onOpen});
 
@@ -613,47 +1114,49 @@ class _IosVitalsRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final hr = overview.vitals.hr;
     final stress = overview.vitals.stress;
+    final cardiac = _IosVitalCard(
+      icon: LifeIcons.heartRate,
+      iconColor: const Color(0xFFFF453A),
+      label: '心率',
+      value: hr == null ? '—' : fmtNumber(hr.value),
+      unit: hr == null ? '' : 'bpm',
+      caption: hr?.at == null ? '等待同步' : _heartRateCaption(hr!),
+      onTap: () =>
+          onOpen(Metric(key: 'hr', label: '心率', value: hr?.value, unit: 'bpm')),
+    );
+    final mental = _IosVitalCard(
+      icon: LifeIcons.stress,
+      iconColor: const Color(0xFF5E5CE6),
+      label: '压力',
+      value: stress?.label ?? '—',
+      unit: '',
+      caption: stress == null ? '需要 HRV 数据' : '评分 ${stress.score}',
+      onTap: () => onOpen(
+        Metric(
+          key: 'stress',
+          label: '压力',
+          value: stress?.score.toDouble(),
+          unit: '分',
+        ),
+      ),
+    );
+    if (MediaQuery.textScalerOf(context).scale(13) / 13 > 1.35) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          cardiac,
+          const SizedBox(height: _IosSpacing.md),
+          mental,
+        ],
+      );
+    }
     return IntrinsicHeight(
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Expanded(
-          child: _IosVitalCard(
-            icon: Icons.favorite_rounded,
-            iconColor: const Color(0xFFFF453A),
-            label: '心率',
-            value: hr == null ? '—' : fmtNumber(hr.value),
-            unit: hr == null ? '' : 'bpm',
-            caption: hr?.at == null ? '等待同步' : _relative(hr!.at!),
-            onTap: () => onOpen(
-              Metric(
-                key: 'hr',
-                label: '心率',
-                value: hr?.value,
-                unit: 'bpm',
-              ),
-            ),
-          ),
-        ),
-        const SizedBox(width: _IosSpacing.md),
-        Expanded(
-          child: _IosVitalCard(
-            icon: Icons.self_improvement_rounded,
-            iconColor: const Color(0xFF5E5CE6),
-            label: '压力',
-            value: stress?.label ?? '—',
-            unit: '',
-            caption: stress == null ? '需要 HRV 数据' : '评分 ${stress.score}',
-            onTap: () => onOpen(
-              Metric(
-                key: 'stress',
-                label: '压力',
-                value: stress?.score.toDouble(),
-                unit: '分',
-              ),
-            ),
-          ),
-        ),
+        children: [
+          Expanded(child: cardiac),
+          const SizedBox(width: _IosSpacing.md),
+          Expanded(child: mental),
         ],
       ),
     );
@@ -665,6 +1168,12 @@ class _IosVitalsRow extends StatelessWidget {
     if (diff.inMinutes < 60) return '${diff.inMinutes} 分钟前';
     if (diff.inHours < 24) return '${diff.inHours} 小时前';
     return '${diff.inDays} 天前';
+  }
+
+  static String _heartRateCaption(VitalSample sample) {
+    final relative = _relative(sample.at!);
+    final source = sample.source?.trim();
+    return source == null || source.isEmpty ? relative : '$source · $relative';
   }
 }
 
@@ -715,9 +1224,9 @@ class _IosVitalCard extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 10),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.baseline,
-            textBaseline: TextBaseline.alphabetic,
+          Wrap(
+            crossAxisAlignment: WrapCrossAlignment.end,
+            spacing: 3,
             children: [
               Text(
                 value,
@@ -729,10 +1238,11 @@ class _IosVitalCard extends StatelessWidget {
                   tabular: true,
                 ),
               ),
-              if (unit.isNotEmpty) ...[
-                const SizedBox(width: 3),
-                Text(unit, style: _iosText(context, 12, color: palette.tertiary)),
-              ],
+              if (unit.isNotEmpty)
+                Text(
+                  unit,
+                  style: _iosText(context, 12, color: palette.tertiary),
+                ),
             ],
           ),
           const SizedBox(height: 2),
@@ -758,42 +1268,51 @@ class _IosSleepCard extends StatelessWidget {
     final palette = _IosPalette.of(context);
     final hours = overview.sleep.hours;
     final progress = hours == null ? 0.0 : (hours / 8).clamp(0.0, 1.0);
+    final largeText = MediaQuery.textScalerOf(context).scale(13) / 13 > 1.35;
+    final label = Row(
+      children: [
+        Icon(LifeIcons.sleep, size: 16, color: const Color(0xFF5E5CE6)),
+        const SizedBox(width: 6),
+        Expanded(
+          child: Text(
+            overview.sleep.wakeTime == null
+                ? '昨晚睡眠'
+                : '昨晚 ${overview.sleep.wakeTime} 起床',
+            style: _iosText(context, 13, color: palette.secondary),
+          ),
+        ),
+      ],
+    );
+    final value = Text(
+      hours == null
+          ? '—'
+          : '${hours.floor()} 小时 ${((hours - hours.floor()) * 60).round()} 分',
+      style: _iosText(
+        context,
+        15,
+        weight: FontWeight.w600,
+        color: palette.primary,
+        tabular: true,
+      ),
+    );
     return _IosCard(
       padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Icon(
-                Icons.bedtime_rounded,
-                size: 16,
-                color: const Color(0xFF5E5CE6),
-              ),
-              const SizedBox(width: 6),
-              Text(
-                overview.sleep.wakeTime == null ? '昨晚睡眠' : '昨晚 ${overview.sleep.wakeTime} 起床',
-                style: _iosText(
-                  context,
-                  13,
-                  color: palette.secondary,
-                ),
-              ),
-              const Spacer(),
-              Text(
-                hours == null
-                    ? '—'
-                    : '${hours.floor()} 小时 ${((hours - hours.floor()) * 60).round()} 分',
-                style: _iosText(
-                  context,
-                  15,
-                  weight: FontWeight.w600,
-                  color: palette.primary,
-                  tabular: true,
-                ),
-              ),
-            ],
-          ),
+          if (largeText)
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [label, const SizedBox(height: 4), value],
+            )
+          else
+            Row(
+              children: [
+                Expanded(child: label),
+                const SizedBox(width: 8),
+                value,
+              ],
+            ),
           const SizedBox(height: 10),
           ClipRRect(
             borderRadius: BorderRadius.circular(4),
@@ -817,98 +1336,6 @@ class _IosSleepCard extends StatelessWidget {
   }
 }
 
-class _IosMetricTiles extends StatelessWidget {
-  const _IosMetricTiles({required this.metrics, required this.onOpen});
-
-  final List<Metric> metrics;
-  final ValueChanged<Metric> onOpen;
-
-  @override
-  Widget build(BuildContext context) {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        const gap = _IosSpacing.md;
-        final width = (constraints.maxWidth - gap * 2) / 3;
-        return Wrap(
-          spacing: gap,
-          runSpacing: gap,
-          children: [
-            for (final metric in metrics)
-              SizedBox(
-                width: width,
-                child: _IosMetricTile(
-                  metric: metric,
-                  onTap: () => onOpen(metric),
-                ),
-              ),
-          ],
-        );
-      },
-    );
-  }
-}
-
-class _IosMetricTile extends StatelessWidget {
-  const _IosMetricTile({required this.metric, required this.onTap});
-
-  final Metric metric;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = _IosPalette.of(context);
-    return _IosCard(
-      onTap: onTap,
-      padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            metric.label,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: _iosText(context, 11, color: palette.secondary),
-          ),
-          const SizedBox(height: 6),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.baseline,
-            textBaseline: TextBaseline.alphabetic,
-            children: [
-              Flexible(
-                child: Text(
-                  fmtNumber(metric.value, fraction: _fraction(metric)),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: _iosText(
-                    context,
-                    17,
-                    weight: FontWeight.w600,
-                    color: palette.primary,
-                    tabular: true,
-                  ),
-                ),
-              ),
-              if (metric.unit.isNotEmpty) ...[
-                const SizedBox(width: 2),
-                Text(
-                  metric.unit,
-                  style: _iosText(context, 10, color: palette.tertiary),
-                ),
-              ],
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  static int _fraction(Metric metric) {
-    final value = metric.value ?? 0;
-    if (value == value.roundToDouble()) return 0;
-    return 1;
-  }
-}
-
 class _IosAdviceCard extends StatelessWidget {
   const _IosAdviceCard({required this.text});
 
@@ -929,7 +1356,7 @@ class _IosAdviceCard extends StatelessWidget {
               color: palette.tint.withValues(alpha: 0.12),
               borderRadius: BorderRadius.circular(8),
             ),
-            child: Icon(Icons.auto_awesome_rounded, size: 15, color: palette.tint),
+            child: Icon(LifeIcons.advice, size: 15, color: palette.tint),
           ),
           const SizedBox(width: 10),
           Expanded(
@@ -1187,7 +1614,7 @@ class _IosErrorCard extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(Icons.cloud_off_rounded, size: 28, color: palette.tertiary),
+          Icon(LifeIcons.cloudOffline, size: 28, color: palette.tertiary),
           const SizedBox(height: 10),
           Text(
             message,

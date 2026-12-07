@@ -1,23 +1,32 @@
+import 'dart:async';
 import 'dart:convert';
 
+import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+
+import 'session_lease.dart';
 
 final tokenStoreProvider = Provider<TokenStore>(
   (ref) => TokenStore(MemorySecureKeyValueStore()),
 );
 
-final accountScopeProvider = NotifierProvider<AccountScopeController, String>(
-  AccountScopeController.new,
+final sessionLeaseProvider =
+    NotifierProvider<SessionLeaseController, SessionLease>(
+      SessionLeaseController.new,
+    );
+
+final accountScopeProvider = Provider<String>(
+  (ref) => ref.watch(sessionLeaseProvider).scope,
 );
 
-class AccountScopeController extends Notifier<String> {
+class SessionLeaseController extends Notifier<SessionLease> {
   @override
-  String build() => ref.read(tokenStoreProvider).dataScope;
+  SessionLease build() => ref.read(tokenStoreProvider).sessionLease;
 
   void refresh() {
-    state = ref.read(tokenStoreProvider).dataScope;
+    state = ref.read(tokenStoreProvider).sessionLease;
   }
 }
 
@@ -31,9 +40,10 @@ abstract interface class SecureKeyValueStore {
 
 /// 落盘令牌删不掉时抛出，避免“界面已退出、冷启动又登回来”。
 class TokenClearFailure implements Exception {
-  const TokenClearFailure(this.message);
+  const TokenClearFailure(this.message, {this.credentialsCleared = false});
 
   final String message;
+  final bool credentialsCleared;
 
   @override
   String toString() => message;
@@ -91,6 +101,8 @@ class TokenStore {
   String? _platform;
   String? _userJson;
   String? _familyJson;
+  int _epoch = 0;
+  Future<void> _mutation = Future<void>.value();
 
   String? get cachedToken => _token;
   String? get cachedServerUrl => _serverUrl;
@@ -98,6 +110,13 @@ class TokenStore {
   String? get cachedPlatform => _platform;
   String? get cachedUserJson => _userJson;
   String? get cachedFamilyJson => _familyJson;
+  int get sessionEpoch => _epoch;
+
+  String? get tokenHash {
+    final token = _token?.trim();
+    if (token == null || token.isEmpty) return null;
+    return sha256.convert(utf8.encode(token)).toString().substring(0, 16);
+  }
 
   String? get cachedUserId {
     final raw = _userJson;
@@ -109,7 +128,7 @@ class TokenStore {
         if (id != null && id.isNotEmpty) return id;
       }
     } catch (_) {
-      // 旧缓存损坏时只用服务器地址和设备名做作用域。
+      // 损坏时由 dataScope 使用令牌指纹隔离，不能退化成设备名。
     }
     return null;
   }
@@ -119,8 +138,30 @@ class TokenStore {
     final server = _serverUrl?.trim().isNotEmpty == true
         ? _serverUrl!.trim()
         : 'local';
-    final user = cachedUserId ?? _label?.trim();
-    return '$server|${user == null || user.isEmpty ? 'anonymous' : user}';
+    final user = cachedUserId;
+    if (user != null && user.isNotEmpty) return '$server|$user';
+    final token = _token?.trim();
+    if (token != null && token.isNotEmpty) {
+      // 有令牌但用户 ID 损坏时绝不能退化成设备名，否则两个同标签账号
+      // 可能命中同一个缓存桶。用令牌指纹开一个隔离桶，等 /auth/me
+      // 返回确定用户 ID 后再切回正式作用域。
+      return '$server|unresolved:${tokenHash!}';
+    }
+    return '$server|anonymous';
+  }
+
+  SessionLease get sessionLease {
+    final server = _serverUrl?.trim().isNotEmpty == true
+        ? _serverUrl!.trim()
+        : 'local';
+    return SessionLease(
+      epoch: _epoch,
+      scope: dataScope,
+      serverUrl: server,
+      signedIn: _token?.isNotEmpty == true,
+      userId: cachedUserId,
+      tokenHash: tokenHash,
+    );
   }
 
   /// 启动时读一次，之后请求同步取内存值。
@@ -140,67 +181,113 @@ class TokenStore {
     required String platform,
     String? userJson,
     String? familyJson,
-  }) async {
-    final previous = _SessionSnapshot(
-      token: _token,
-      serverUrl: _serverUrl,
-      label: _label,
-      platform: _platform,
-      userJson: _userJson,
-      familyJson: _familyJson,
-    );
-    try {
-      await _storage.write(_tokenKey, token);
-      await _storage.write(_serverKey, serverUrl);
-      await _storage.write(_labelKey, label);
-      await _storage.write(_platformKey, platform);
-      await _replace(_userKey, userJson);
-      await _replace(_familyKey, familyJson);
-    } catch (error) {
-      await _restore(previous);
-      debugPrint('[token_store] 保存会话失败，已回滚内存状态: $error');
-      rethrow;
-    }
-    _apply(
-      previous.copyWith(
-        token: token,
-        serverUrl: serverUrl,
-        label: label,
-        platform: platform,
-        userJson: userJson,
-        familyJson: familyJson,
-      ),
-    );
+  }) {
+    // 登录动作一发起就先推进 epoch；即使安全存储还在排队，旧会话迟到的
+    // 401 也已经不能把这个新登录当成“当前凭证”清掉。
+    _epoch++;
+    return _serialized(() async {
+      final previous = _SessionSnapshot(
+        token: _token,
+        serverUrl: _serverUrl,
+        label: _label,
+        platform: _platform,
+        userJson: _userJson,
+        familyJson: _familyJson,
+      );
+      try {
+        await _storage.write(_tokenKey, token);
+        await _storage.write(_serverKey, serverUrl);
+        await _storage.write(_labelKey, label);
+        await _storage.write(_platformKey, platform);
+        await _replace(_userKey, userJson);
+        await _replace(_familyKey, familyJson);
+      } catch (error) {
+        await _restore(previous);
+        debugPrint('[token_store] 保存会话失败，已回滚内存状态: $error');
+        rethrow;
+      }
+      _apply(
+        previous.copyWith(
+          token: token,
+          serverUrl: serverUrl,
+          label: label,
+          platform: platform,
+          userJson: userJson,
+          familyJson: familyJson,
+        ),
+      );
+    });
   }
 
-  Future<void> saveUserJson(String userJson, {String? familyJson}) async {
+  Future<void> saveUserJson(String userJson, {String? familyJson}) {
+    return _serialized(() => _saveUserJson(userJson, familyJson: familyJson));
+  }
+
+  Future<void> _saveUserJson(String userJson, {String? familyJson}) async {
+    final previousScope = dataScope;
     _userJson = userJson;
     _familyJson = familyJson;
     await _write(_userKey, userJson);
     if (familyJson != null) {
       await _write(_familyKey, familyJson);
     }
+    if (dataScope != previousScope) _epoch++;
   }
 
-  Future<void> saveServerUrl(String url) async {
-    _serverUrl = url;
-    await _write(_serverKey, url);
+  /// 只有凭证租约仍与发起请求时一致，才允许写入用户资料，避免旧账号响应
+  /// 覆盖新账号会话。
+  Future<bool> saveUserJsonIfLease(
+    SessionLease expected,
+    String userJson, {
+    String? familyJson,
+  }) {
+    return _serialized(() async {
+      if (!expected.sharesCredential(sessionLease)) return false;
+      await _saveUserJson(userJson, familyJson: familyJson);
+      return true;
+    });
   }
 
-  Future<void> clearToken() async {
+  Future<void> saveServerUrl(String url) {
+    return _serialized(() async {
+      final changed = _serverUrl != url;
+      _serverUrl = url;
+      await _write(_serverKey, url);
+      if (changed) _epoch++;
+    });
+  }
+
+  Future<void> clearToken() {
+    return _serialized(_clearToken);
+  }
+
+  Future<void> _clearToken() async {
     const keys = [_tokenKey, _labelKey, _platformKey, _userKey, _familyKey];
     for (final key in keys) {
       await _delete(key);
     }
-    // 删除失败在 _delete 里只打日志；这里回读一次，删不干净就当退出失败。
-    String? leftover;
-    try {
-      leftover = await _storage.read(_tokenKey);
-    } catch (error) {
-      debugPrint('[token_store] 校验删除结果失败: $error');
-      leftover = 'unreadable';
+    // 删除失败在 _delete 里只打日志；这里逐项回读，不能只检查 token。
+    String? tokenLeftover;
+    var otherLeftovers = 0;
+    for (final key in keys) {
+      try {
+        final value = await _storage.read(key);
+        if (value == null || value.isEmpty) continue;
+        if (key == _tokenKey) {
+          tokenLeftover = value;
+        } else {
+          otherLeftovers++;
+        }
+      } catch (error) {
+        debugPrint('[token_store] 校验删除结果失败: $error');
+        if (key == _tokenKey) {
+          tokenLeftover = 'unreadable';
+        } else {
+          otherLeftovers++;
+        }
+      }
     }
-    if (leftover != null && leftover.isNotEmpty) {
+    if (tokenLeftover != null) {
       throw const TokenClearFailure('本机登录凭证没能删除，请重启 App 后再退出');
     }
     _token = null;
@@ -208,6 +295,25 @@ class TokenStore {
     _platform = null;
     _userJson = null;
     _familyJson = null;
+    _epoch++;
+    if (otherLeftovers > 0) {
+      throw const TokenClearFailure(
+        '登录凭证已清除，但账号资料没能完全删除，请重启 App 后再试',
+        credentialsCleared: true,
+      );
+    }
+  }
+
+  Future<T> _serialized<T>(Future<T> Function() action) {
+    final completer = Completer<T>();
+    _mutation = _mutation.then((_) async {
+      try {
+        completer.complete(await action());
+      } catch (error, stackTrace) {
+        completer.completeError(error, stackTrace);
+      }
+    });
+    return completer.future;
   }
 
   Future<String?> _read(String key) async {

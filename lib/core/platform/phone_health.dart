@@ -75,6 +75,9 @@ class PhoneDaySummary {
     this.sleepHours,
     this.avgHr,
     this.restingHr,
+    this.latestHr,
+    this.latestHrAt,
+    this.latestHrSource,
     this.source = 'phone_sensor',
   });
 
@@ -90,6 +93,11 @@ class PhoneDaySummary {
 
   /// 当天静息心率。
   final double? restingHr;
+
+  /// 最近一条心率样本，不是当天平均值。
+  final double? latestHr;
+  final DateTime? latestHrAt;
+  final String? latestHrSource;
   final String source;
 
   factory PhoneDaySummary.fromMap(Map<String, dynamic> map) {
@@ -106,6 +114,9 @@ class PhoneDaySummary {
       restingHr: map['resting_hr'] == null
           ? null
           : _asDouble(map['resting_hr']),
+      latestHr: map['latest_hr'] == null ? null : _asDouble(map['latest_hr']),
+      latestHrAt: _asDateTime(map['latest_hr_at']),
+      latestHrSource: map['latest_hr_source']?.toString(),
       source: (map['source'] ?? 'phone_sensor').toString(),
     );
   }
@@ -120,6 +131,11 @@ class PhoneDaySummary {
       if (sleepHours != null) 'sleep_hours': sleepHours,
       if (avgHr != null) 'avg_hr': avgHr,
       if (restingHr != null) 'resting_hr': restingHr,
+      if (latestHr != null) 'latest_hr': latestHr,
+      if (latestHrAt != null)
+        'latest_hr_at': latestHrAt!.toUtc().toIso8601String(),
+      if (latestHrSource != null && latestHrSource!.trim().isNotEmpty)
+        'latest_hr_source': latestHrSource!.trim(),
       'source': source,
     };
   }
@@ -172,9 +188,12 @@ class PhoneHealthBridge {
     return PhoneHealthStatus.fromMap(result);
   }
 
-  Future<List<PhoneDaySummary>> read({int days = 31}) async {
+  Future<List<PhoneDaySummary>> read({int days = 31, String? cursor}) async {
     final result = await _channel
-        .invokeListMethod<dynamic>('read', {'days': days.clamp(1, 31)})
+        .invokeListMethod<dynamic>('read', {
+          'days': days.clamp(1, 31),
+          if (cursor != null && cursor.isNotEmpty) 'cursor': cursor,
+        })
         .timeout(const Duration(seconds: 45));
     return (result ?? const [])
         .whereType<Map>()
@@ -206,4 +225,9 @@ int _asInt(dynamic value) {
 double _asDouble(dynamic value) {
   if (value is num) return value.toDouble();
   return double.tryParse(value?.toString() ?? '') ?? 0;
+}
+
+DateTime? _asDateTime(dynamic value) {
+  final parsed = DateTime.tryParse((value ?? '').toString().trim());
+  return parsed?.toLocal();
 }

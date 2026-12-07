@@ -1,8 +1,11 @@
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lifeos_app/core/platform/phone_health.dart';
 import 'package:lifeos_app/features/sources/data/phone_health_repository.dart';
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
   group('PhoneDaySummary 字段映射', () {
     test('心率与睡眠会被带到上报请求里', () {
       final summary = PhoneDaySummary.fromMap({
@@ -14,6 +17,9 @@ void main() {
         'sleep_hours': 7.4,
         'avg_hr': 78.5,
         'resting_hr': 56,
+        'latest_hr': 102,
+        'latest_hr_at': '2026-12-02T09:41:12.000Z',
+        'latest_hr_source': 'Apple Watch',
         'source': 'healthkit_phone',
         'raw_samples': [1, 2, 3],
       });
@@ -23,6 +29,9 @@ void main() {
       expect(json['steps'], 8231);
       expect(json['avg_hr'], 78.5);
       expect(json['resting_hr'], 56);
+      expect(json['latest_hr'], 102);
+      expect(json['latest_hr_source'], 'Apple Watch');
+      expect(summary.latestHrAt, isNotNull);
       expect(json['sleep_hours'], 7.4);
       expect(json['source'], 'healthkit_phone');
       // 未列入白名单的字段不能被透传上去。
@@ -41,6 +50,9 @@ void main() {
       expect(summary.restingHr, isNull);
       expect(json.containsKey('avg_hr'), isFalse);
       expect(json.containsKey('resting_hr'), isFalse);
+      expect(json.containsKey('latest_hr'), isFalse);
+      expect(json.containsKey('latest_hr_at'), isFalse);
+      expect(json.containsKey('latest_hr_source'), isFalse);
       expect(json.containsKey('sleep_hours'), isFalse);
     });
   });
@@ -77,5 +89,29 @@ void main() {
       expect(key.contains('%3A%2F%2F'), isTrue);
       expect(key.endsWith('.2026-12-02'), isTrue);
     });
+  });
+
+  test('读取 HealthKit 时把账号游标传给原生端', () async {
+    MethodCall? captured;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(const MethodChannel('lifeos/phone_health'), (
+          call,
+        ) async {
+          captured = call;
+          return <dynamic>[];
+        });
+
+    try {
+      await const PhoneHealthBridge().read(days: 31, cursor: 'account-hash');
+      expect(captured?.method, 'read');
+      expect(captured?.arguments['days'], 31);
+      expect(captured?.arguments['cursor'], 'account-hash');
+    } finally {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(
+            const MethodChannel('lifeos/phone_health'),
+            null,
+          );
+    }
   });
 }

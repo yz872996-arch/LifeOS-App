@@ -1,14 +1,15 @@
+import '../../../core/ui/format.dart';
+import '../domain/energy_math.dart';
 import '../domain/overview.dart';
 
 /// 云端建议到达前的本地兜底。保持短句、只谈健康，云端结果到达后直接替换。
 String localOverviewAdvice(Overview overview, String key) {
-  final energy = overview.energy;
   return switch (key) {
-    'energy' => _energyAdvice(energy),
-    'burned' => _stepsAdvice(energy.steps),
-    'intake' => _energyAdvice(energy),
+    'energy' => _energyAdvice(overview),
+    'burned' => _stepsAdvice(_steps(overview)),
+    'intake' => _intakeAdvice(overview),
     'water' => _waterAdvice(overview.waterMl.toDouble()),
-    'steps' => _stepsAdvice(energy.steps),
+    'steps' => _stepsAdvice(_steps(overview)),
     'hr' => _heartRateAdvice(overview.vitals.hr?.value),
     'stress' => _stressAdvice(overview.vitals.stress?.score),
     'sleep' => _sleepAdvice(
@@ -21,95 +22,186 @@ String localOverviewAdvice(Overview overview, String key) {
     'exercise_min' => _exerciseAdvice(_metric(overview, 'exercise_min')),
     'hrv' => _hrvAdvice(_metric(overview, 'hrv')),
     'weight_kg' => _weightAdvice(_metric(overview, 'weight_kg')),
-    _ => '继续记录，连续几天后我能看出更可靠的趋势。',
+    _ => '',
   };
 }
 
 String mergedAdvice(OverviewInsight? insight, Overview overview, String key) {
   final cloud = insight?.items[key]?.trim();
-  return cloud == null || cloud.isEmpty
+  return cloud == null || cloud.isEmpty || _isVague(cloud)
       ? localOverviewAdvice(overview, key)
       : cloud;
 }
 
-String _energyAdvice(Energy energy) {
+/// 只给一句“保持好习惯”这类没有数字、没有动作的空话时，改用本地精确建议。
+bool _isVague(String text) {
+  final clean = text.replaceAll(RegExp(r'\s+'), '');
+  if (RegExp(r'\d').hasMatch(clean)) return false;
+  const fillers = [
+    '继续保持',
+    '保持良好',
+    '注意休息',
+    '继续努力',
+    '状态不错',
+    '整体良好',
+    '均衡饮食',
+    '适量运动',
+  ];
+  return clean.length <= 18 || fillers.any(clean.contains);
+}
+
+String _energyAdvice(Overview overview) {
+  final energy = overview.energy;
+  final intake = energy.intake;
+  final breakdown = computeEnergyBreakdown(overview);
+  final allBurn = breakdown.totalBurn ?? breakdown.dailyNeed;
+  if (intake > 0 && allBurn != null && allBurn > 0) {
+    final diff = intake - allBurn;
+    if (diff > 0) {
+      return '今天摄入 ${fmtNumber(intake)} 千卡，全部消耗 ${fmtNumber(allBurn)}，'
+          '多出 ${fmtNumber(diff)}；晚餐减少约 ${fmtNumber(diff.clamp(0, 600))} 千卡。';
+    }
+    return '今天摄入 ${fmtNumber(intake)} 千卡，全部消耗 ${fmtNumber(allBurn)}，'
+        '仍有 ${fmtNumber(-diff)} 千卡缺口；不饿的话不必硬补。';
+  }
+  final steps = _steps(overview);
+  if (steps > 0) {
+    final gap = (8000 - steps).clamp(0, 8000).toDouble();
+    return gap > 0
+        ? '今天 ${fmtNumber(steps)} 步，距 8,000 步还差 ${fmtNumber(gap)} 步，'
+              '约再走 ${_walkMinutes(gap)} 分钟。'
+        : '今天 ${fmtNumber(steps)} 步已过 8,000 步，保持日常走动即可。';
+  }
   if (!energy.profileReady) {
-    return '补全身高、体重和年龄后，总消耗会更准确。';
+    return '补全身高、体重、年龄后，基础代谢和活动目标会按你的数据重算。';
   }
-  if (energy.intake > 0 &&
-      energy.activityBurnKcal > 0 &&
-      energy.intake > energy.activityBurnKcal) {
-    return '摄入高于今天的活动消耗，晚餐清淡些。';
+  return '今天还没有步数或饮食记录；先记一餐，我才能给出具体差值。';
+}
+
+String _intakeAdvice(Overview overview) {
+  final intake = overview.energy.intake;
+  final target = overview.energy.targetKcal;
+  if (intake <= 0) return '今天还没有饮食记录，记一餐后我给出还差多少。';
+  if (target != null && target > 0) {
+    final diff = (intake - target).abs();
+    return intake > target
+        ? '已摄入 ${fmtNumber(intake)} 千卡，比目标 ${fmtNumber(target)} 多 '
+              '${fmtNumber(diff)}，下一餐减掉这部分。'
+        : '已摄入 ${fmtNumber(intake)} 千卡，离目标 ${fmtNumber(target)} 还有 '
+              '${fmtNumber(diff)}。';
   }
-  if (energy.exerciseMinutes <= 0 && energy.steps < 3000) {
-    return '活动量还少，饭后走十几分钟就够。';
-  }
-  return '摄入与活动消耗平衡，按计划吃就好。';
+  return '已摄入 ${fmtNumber(intake)} 千卡；补全每日目标后可以算出剩余额度。';
 }
 
 String _stepsAdvice(double steps) {
-  if (steps >= 8000) return '今天活动量已达标，保持这个节奏。';
-  if (steps >= 4000) return '再走一段，今天就能接近目标。';
-  return '起身走十分钟，先把活动量拉起来。';
+  if (steps <= 0) return '今天还没有步数记录，先确认手表或手机在同步。';
+  if (steps >= 8000) return '今天 ${fmtNumber(steps)} 步，已超过 8,000 步目标。';
+  final gap = 8000 - steps;
+  return '今天 ${fmtNumber(steps)} 步，距 8,000 步还差 ${fmtNumber(gap)} 步，'
+      '约再走 ${_walkMinutes(gap)} 分钟。';
 }
 
 String _heartRateAdvice(double? hr) {
-  if (hr == null) return '等手表同步一次心率后再看。';
-  if (hr > 110) return '心率偏高，先停下休息两分钟。';
-  if (hr < 50) return '心率偏低，若头晕就先坐下复测。';
-  return '心率平稳，保持正常活动。';
+  if (hr == null) return '今天还没有心率样本，确认手表贴紧手腕后再同步。';
+  if (hr > 110) {
+    return '当前心率 ${fmtNumber(hr)} bpm，静坐 3 分钟后复测；仍高于 100 再考虑就医。';
+  }
+  if (hr < 50) {
+    return '当前心率 ${fmtNumber(hr)} bpm，若头晕或乏力先坐下复测；无症状可继续观察。';
+  }
+  return '当前心率 ${fmtNumber(hr)} bpm，处在日常区间；不需要额外处理。';
 }
 
 String _stressAdvice(int? score) {
   if (score == null) return 'HRV 数据还不够，先继续佩戴手表。';
-  if (score >= 75) return '压力偏高，做两分钟慢呼吸再继续。';
-  if (score >= 60) return '压力有些抬头，午后留十分钟放松。';
-  return '恢复状态不错，今晚按点休息。';
+  if (score >= 75) {
+    return '压力值 $score/100，偏高；现在做 2 分钟 4 秒吸气、6 秒呼气，再决定是否训练。';
+  }
+  if (score >= 60) {
+    return '压力值 $score/100，略高；午后安排 10 分钟散步或闭眼休息。';
+  }
+  return '压力值 $score/100，恢复状态正常；今晚按平时时间睡即可。';
 }
 
 String _sleepAdvice(double? hours) {
-  if (hours == null) return '今晚固定一个上床时间，先稳住睡眠。';
-  if (hours < 6) return '睡眠偏短，今晚尽量提前半小时睡。';
-  if (hours < 7) return '睡眠略少，今天别把训练排得太满。';
-  if (hours > 9.5) return '睡眠偏长，起床后先见见自然光。';
-  return '睡眠时长合适，继续保持规律。';
+  if (hours == null) return '昨晚睡眠还没同步，先确认手表戴着睡。';
+  if (hours < 6) {
+    return '昨晚睡了 ${fmtNumber(hours, fraction: 1)} 小时，比 7 小时少 '
+        '${fmtNumber(7 - hours, fraction: 1)} 小时；今晚提前 30 分钟上床。';
+  }
+  if (hours < 7) {
+    return '昨晚睡了 ${fmtNumber(hours, fraction: 1)} 小时，略少；今天训练强度降一档。';
+  }
+  if (hours > 9.5) {
+    return '昨晚睡了 ${fmtNumber(hours, fraction: 1)} 小时，偏长；起床后先见 10 分钟自然光。';
+  }
+  return '昨晚睡了 ${fmtNumber(hours, fraction: 1)} 小时，落在 7-9 小时区间。';
 }
 
 String _restingAdvice(double? value) {
-  if (value == null) return '静息心率还没同步，今晚再看一次。';
-  if (value >= 85) return '静息心率偏高，今天优先休息和补水。';
-  if (value >= 75) return '静息心率略高，减少一次高强度训练。';
-  return '静息心率平稳，恢复状态正常。';
+  if (value == null) return '静息心率还没同步，今晚睡前再看一次。';
+  if (value >= 85) {
+    return '静息心率 ${fmtNumber(value)} bpm，偏高；今天只做低强度活动，并多喝水。';
+  }
+  if (value >= 75) {
+    return '静息心率 ${fmtNumber(value)} bpm，略高；把今天的高强度训练改成快走。';
+  }
+  return '静息心率 ${fmtNumber(value)} bpm，处在正常区间。';
 }
 
 String _activeAdvice(double? kcal) {
-  if (kcal == null) return '等待今天的活动能量同步。';
-  if (kcal >= 500) return '活动消耗不错，记得补够水和蛋白质。';
-  if (kcal < 200) return '活动能量偏少，今天再安排一次散步。';
-  return '活动消耗适中，保持日常走动。';
+  if (kcal == null || kcal <= 0) return '今天还没有活动消耗记录。';
+  if (kcal >= 500) {
+    return '活动消耗 ${fmtNumber(kcal)} 千卡，已达标；运动后补 300-500 ml 水。';
+  }
+  if (kcal < 200) {
+    return '活动消耗 ${fmtNumber(kcal)} 千卡，距 500 还差 ${fmtNumber(500 - kcal)}；'
+        '再快走 ${_walkMinutes(500 - kcal)} 分钟。';
+  }
+  return '活动消耗 ${fmtNumber(kcal)} 千卡，再补 ${fmtNumber(500 - kcal)} 到 500 目标。';
 }
 
 String _exerciseAdvice(double? minutes) {
-  if (minutes == null) return '今天还没有锻炼记录，安排十分钟也好。';
-  if (minutes >= 30) return '锻炼时长达标，今晚注意放松拉伸。';
-  return '再补十分钟轻运动，今天更完整。';
+  if (minutes == null || minutes <= 0) return '今天还没有锻炼记录；先安排 10 分钟快走。';
+  if (minutes >= 30) return '今天锻炼 ${fmtNumber(minutes)} 分钟，已到 30 分钟目标。';
+  return '今天锻炼 ${fmtNumber(minutes)} 分钟，距 30 分钟还差 '
+      '${fmtNumber(30 - minutes)} 分钟。';
 }
 
 String _hrvAdvice(double? value) {
   if (value == null) return 'HRV 还没同步，先别据此判断恢复。';
-  if (value < 30) return 'HRV 偏低，今天降低训练强度。';
-  return 'HRV 在可用范围，按身体感觉安排训练。';
+  if (value < 30) {
+    return 'HRV ${fmtNumber(value, fraction: 0)} ms，偏低；今天把训练强度降到平时的 70%。';
+  }
+  return 'HRV ${fmtNumber(value, fraction: 0)} ms，在可用范围；按原计划训练。';
 }
 
 String _weightAdvice(double? value) {
   if (value == null) return '体重还没记录，固定晨起后测量更可比。';
-  return '看一周趋势就够了，别被单日波动影响。';
+  return '体重 ${fmtNumber(value, fraction: 1)} kg；单日波动不算趋势，看 7 天平均。';
 }
 
 String _waterAdvice(double ml) {
-  if (ml < 1000) return '饮水偏少，下一小时先补一杯水。';
-  if (ml < 1600) return '再补两杯水，今天会更接近目标。';
-  return '饮水节奏不错，运动后记得继续补。';
+  if (ml < 1000) {
+    return '今天饮水 ${fmtNumber(ml)} ml，距 2,000 ml 还差 ${fmtNumber(2000 - ml)}；'
+        '下一小时先喝 300 ml。';
+  }
+  if (ml < 1600) {
+    return '今天饮水 ${fmtNumber(ml)} ml，距 2,000 ml 还差 ${fmtNumber(2000 - ml)}。';
+  }
+  return '今天饮水 ${fmtNumber(ml)} ml，接近或达到 2,000 ml。';
+}
+
+double _steps(Overview overview) {
+  final energy = overview.energy;
+  if (energy.steps > 0) return energy.steps;
+  return _metric(overview, 'steps') ?? 0;
+}
+
+/// 按常见步速 100 步/分钟估算还需走多久。
+String _walkMinutes(double stepsOrKcal) {
+  final minutes = (stepsOrKcal / 100).ceil();
+  return '$minutes';
 }
 
 double? _metric(Overview overview, String key) {

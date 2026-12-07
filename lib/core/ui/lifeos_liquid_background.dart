@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart' show ValueListenable;
@@ -41,13 +42,30 @@ class _LifeOSLiquidBackgroundState extends State<LifeOSLiquidBackground>
   static const _cycleDuration = Duration(seconds: 30);
   static const _pressInDuration = Duration(milliseconds: 220);
   static const _releaseDuration = Duration(milliseconds: 1200);
+  /// 背景是低频呼吸感，15fps 足够；60fps 全屏着色器会白白发热。
+  static const _frameInterval = Duration(milliseconds: 66);
+  /// 着色器降采样倍率：1/3 分辨率渲染再放大，像素量只剩 1/9。
+  static const _shaderDownsample = 3.0;
+  /// 触控形变不需要跟满屏幕刷新率：40ms 一次在视觉上仍然连续，
+  /// 但全屏着色器的重绘次数从 120 次/秒降到 25 次/秒。
+  static const _touchInterval = Duration(milliseconds: 40);
 
-  late final AnimationController _loopController;
   late final AnimationController _touchController;
+  late final AppLifecycleListener _lifecycle;
+
+  /// 相位用挂钟推进，不再跑一个满帧率的 Ticker。
+  /// 以前 `AnimationController.repeat()` 会让引擎每个 vsync 都出帧，
+  /// 而着色器只要 15fps，等于把帧预算白白吃掉，其它动画就容易卡顿。
+  final Stopwatch _phaseClock = Stopwatch();
+  DateTime _lastTouchPush = DateTime.fromMillisecondsSinceEpoch(0);
 
   final ValueNotifier<Offset> _touchPos = ValueNotifier<Offset>(Offset.zero);
   final ValueNotifier<double> _darkFactor = ValueNotifier<double>(0.0);
   final ValueNotifier<double> _internalScroll = ValueNotifier<double>(0.0);
+  final ValueNotifier<int> _frameTick = ValueNotifier<int>(0);
+
+  Timer? _frameTimer;
+  bool _active = true;
 
   ui.FragmentProgram? _program;
   Listenable? _repaintListenable;
@@ -58,21 +76,24 @@ class _LifeOSLiquidBackgroundState extends State<LifeOSLiquidBackground>
 
     _darkFactor.value = widget.brightness == Brightness.dark ? 1.0 : 0.0;
 
-    _loopController = AnimationController(
-      vsync: this,
-      duration: _cycleDuration,
-    );
     _syncLoopState();
 
     _touchController = AnimationController(vsync: this, value: 0.0);
 
     _rebuildRepaintListenable();
     _loadShader();
+
+    _lifecycle = AppLifecycleListener(
+      onStateChange: (state) {
+        _active = state == AppLifecycleState.resumed;
+        _syncLoopState();
+      },
+    );
   }
 
   void _rebuildRepaintListenable() {
     _repaintListenable = Listenable.merge([
-      _loopController,
+      _frameTick,
       _touchController,
       _touchPos,
       _darkFactor,
@@ -83,6 +104,13 @@ class _LifeOSLiquidBackgroundState extends State<LifeOSLiquidBackground>
   /// 外部没给滚动源时，由内部的 [NotificationListener] 统一接管。
   ValueListenable<double> get _scrollSource =>
       widget.scrollOffset ?? _internalScroll;
+
+  /// 0..1 的循环相位，按挂钟流逝推进。
+  double get _phase {
+    final cycle = _cycleDuration.inMicroseconds;
+    if (cycle <= 0) return 0;
+    return (_phaseClock.elapsedMicroseconds % cycle) / cycle;
+  }
 
   bool _handleScrollNotification(ScrollNotification notification) {
     if (widget.scrollOffset != null) return false;
@@ -112,10 +140,16 @@ class _LifeOSLiquidBackgroundState extends State<LifeOSLiquidBackground>
 
   void _syncLoopState() {
     final intensity = widget.motionIntensity.clamp(0.0, 1.0);
-    if (intensity <= 0.001) {
-      _loopController.stop(canceled: false);
-    } else if (!_loopController.isAnimating) {
-      _loopController.repeat();
+    final shouldRun = intensity > 0.001 && _active;
+    if (!shouldRun) {
+      _phaseClock.stop();
+      _frameTimer?.cancel();
+      _frameTimer = null;
+    } else {
+      _phaseClock.start();
+      _frameTimer ??= Timer.periodic(_frameInterval, (_) {
+        _frameTick.value = _frameTick.value == 1 << 30 ? 0 : _frameTick.value + 1;
+      });
     }
   }
 
@@ -143,6 +177,9 @@ class _LifeOSLiquidBackgroundState extends State<LifeOSLiquidBackground>
   }
 
   void _handlePointerMove(PointerMoveEvent event) {
+    final now = DateTime.now();
+    if (now.difference(_lastTouchPush) < _touchInterval) return;
+    _lastTouchPush = now;
     _touchPos.value = event.localPosition;
   }
 
@@ -156,11 +193,13 @@ class _LifeOSLiquidBackgroundState extends State<LifeOSLiquidBackground>
 
   @override
   void dispose() {
-    _loopController.dispose();
+    _lifecycle.dispose();
+    _frameTimer?.cancel();
     _touchController.dispose();
     _touchPos.dispose();
     _darkFactor.dispose();
     _internalScroll.dispose();
+    _frameTick.dispose();
     super.dispose();
   }
 
@@ -192,20 +231,42 @@ class _LifeOSLiquidBackgroundState extends State<LifeOSLiquidBackground>
                         ),
                       ),
                     )
-                  : CustomPaint(
-                      isComplex: true,
-                      willChange: widget.motionIntensity > 0.0,
-                      painter: _LiquidGlassPainter(
-                        program: program,
-                        phase: _loopController,
-                        touchStrength: _touchController,
-                        touchPos: _touchPos,
-                        darkFactor: _darkFactor,
-                        scrollOffset: _scrollSource,
-                        motionIntensity: widget.motionIntensity.clamp(0.0, 1.0),
-                        touchRadius: widget.touchRadius,
-                        repaint: _repaintListenable!,
-                      ),
+                  : LayoutBuilder(
+                      builder: (context, constraints) {
+                        const scale = _shaderDownsample;
+                        final width =
+                            (constraints.maxWidth / scale).ceilToDouble();
+                        final height =
+                            (constraints.maxHeight / scale).ceilToDouble();
+                        return ClipRect(
+                          child: Transform.scale(
+                            scale: scale,
+                            alignment: Alignment.topLeft,
+                            filterQuality: FilterQuality.low,
+                            child: SizedBox(
+                              width: width,
+                              height: height,
+                              child: CustomPaint(
+                                isComplex: true,
+                                willChange: widget.motionIntensity > 0.0,
+                                painter: _LiquidGlassPainter(
+                                  program: program,
+                                  phaseValue: () => _phase,
+                                  touchStrength: _touchController,
+                                  touchPos: _touchPos,
+                                  darkFactor: _darkFactor,
+                                  scrollOffset: _scrollSource,
+                                  motionIntensity: widget.motionIntensity
+                                      .clamp(0.0, 1.0),
+                                  touchRadius: widget.touchRadius,
+                                  downsample: scale,
+                                  repaint: _repaintListenable!,
+                                ),
+                              ),
+                            ),
+                          ),
+                        );
+                      },
                     ),
             ),
             if (widget.child != null) widget.child!,
@@ -219,41 +280,44 @@ class _LifeOSLiquidBackgroundState extends State<LifeOSLiquidBackground>
 class _LiquidGlassPainter extends CustomPainter {
   _LiquidGlassPainter({
     required this.program,
-    required this.phase,
+    required this.phaseValue,
     required this.touchStrength,
     required this.touchPos,
     required this.darkFactor,
     required this.scrollOffset,
     required this.motionIntensity,
     required this.touchRadius,
+    required this.downsample,
     required Listenable repaint,
   }) : super(repaint: repaint);
 
   final ui.FragmentProgram program;
-  final Animation<double> phase;
+  final double Function() phaseValue;
   final Animation<double> touchStrength;
   final ValueListenable<Offset> touchPos;
   final ValueListenable<double> darkFactor;
   final ValueListenable<double> scrollOffset;
   final double motionIntensity;
   final double touchRadius;
+  final double downsample;
 
   @override
   void paint(Canvas canvas, Size size) {
     if (size.isEmpty) return;
 
+    final scale = downsample <= 0 ? 1.0 : downsample;
     final shader = program.fragmentShader();
     shader
       ..setFloat(0, size.width)
       ..setFloat(1, size.height)
-      ..setFloat(2, phase.value)
+      ..setFloat(2, phaseValue())
       ..setFloat(3, motionIntensity)
       ..setFloat(4, darkFactor.value)
-      ..setFloat(5, touchPos.value.dx)
-      ..setFloat(6, touchPos.value.dy)
+      ..setFloat(5, touchPos.value.dx / scale)
+      ..setFloat(6, touchPos.value.dy / scale)
       ..setFloat(7, touchStrength.value)
-      ..setFloat(8, scrollOffset.value)
-      ..setFloat(9, touchRadius);
+      ..setFloat(8, scrollOffset.value / scale)
+      ..setFloat(9, touchRadius / scale);
 
     canvas.drawRect(Offset.zero & size, Paint()..shader = shader);
   }
@@ -262,6 +326,7 @@ class _LiquidGlassPainter extends CustomPainter {
   bool shouldRepaint(covariant _LiquidGlassPainter oldDelegate) {
     return oldDelegate.motionIntensity != motionIntensity ||
         oldDelegate.touchRadius != touchRadius ||
+        oldDelegate.downsample != downsample ||
         oldDelegate.program != program;
   }
 }

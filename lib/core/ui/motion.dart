@@ -1,14 +1,46 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' show lerpDouble;
 
 import 'package:flutter/gestures.dart'
     show GestureBinding, PointerScrollEvent, PointerSignalEvent;
+import 'package:flutter/physics.dart';
 import 'package:flutter/scheduler.dart' show Ticker;
 import 'package:flutter/services.dart';
 import 'package:flutter/rendering.dart' show RenderAbstractViewport;
 import 'package:material_ui/material_ui.dart';
 
 import '../theme/app_theme.dart';
+
+/// 物理弹簧参数。
+///
+/// iOS 的顺滑感来自“速度 + 阻尼”，而不是固定时长的贝塞尔曲线：
+/// 手指按住时元素停在压下的位置，松手才按真实节奏弹回。固定时长做不到
+/// 这一点，快了像抽帧，慢了像粘手。
+class LifeSprings {
+  const LifeSprings._();
+
+  /// 按压反馈：干脆，几乎不过冲。
+  static final press = SpringDescription.withDampingRatio(
+    mass: 1,
+    stiffness: 900,
+    ratio: 0.75,
+  );
+
+  /// 数值滚动：有回弹但克制，适合计数和进度。
+  static final value = SpringDescription.withDampingRatio(
+    mass: 1,
+    stiffness: 90,
+    ratio: 0.8,
+  );
+
+  /// 内容入场：轻微过冲，落定干净。
+  static final enter = SpringDescription.withDampingRatio(
+    mass: 1,
+    stiffness: 260,
+    ratio: 0.86,
+  );
+}
 
 /// Keeps edge drags still on every platform, matching the desktop feel.
 ///
@@ -51,6 +83,19 @@ class LifeScrollBehavior extends MaterialScrollBehavior {
   }
 }
 
+enum LifeHaptic { selection, impact, success, warning }
+
+abstract final class LifeHaptics {
+  static Future<void> fire(LifeHaptic haptic) {
+    return switch (haptic) {
+      LifeHaptic.selection => HapticFeedback.selectionClick(),
+      LifeHaptic.impact => HapticFeedback.lightImpact(),
+      LifeHaptic.success => HapticFeedback.successNotification(),
+      LifeHaptic.warning => HapticFeedback.warningNotification(),
+    };
+  }
+}
+
 /// Adds restrained hover, focus, and spring-back feedback around any control.
 class SpringPressable extends StatefulWidget {
   const SpringPressable({
@@ -63,6 +108,7 @@ class SpringPressable extends StatefulWidget {
     this.hoverColor,
     this.pressedScale = 0.97,
     this.hoverScale = 1.012,
+    this.haptic = LifeHaptic.selection,
   });
 
   final Widget child;
@@ -73,20 +119,51 @@ class SpringPressable extends StatefulWidget {
   final Color? hoverColor;
   final double pressedScale;
   final double hoverScale;
+  final LifeHaptic haptic;
 
   @override
   State<SpringPressable> createState() => _SpringPressableState();
 }
 
-class _SpringPressableState extends State<SpringPressable> {
+class _SpringPressableState extends State<SpringPressable>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _scale = AnimationController.unbounded(
+    vsync: this,
+    value: 1,
+  );
   bool _pressed = false;
   bool _hovered = false;
   bool _focused = false;
 
   bool get _enabled => widget.onTap != null || widget.onLongPress != null;
 
+  @override
+  void dispose() {
+    _scale.dispose();
+    super.dispose();
+  }
+
+  /// 按压与悬停共用一个目标值，弹簧从当前位置追过去。
+  void _syncScale() {
+    final target = !_enabled
+        ? 1.0
+        : _pressed
+        ? widget.pressedScale
+        : _hovered
+        ? widget.hoverScale
+        : 1.0;
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _scale.value = target;
+      return;
+    }
+    if ((_scale.value - target).abs() < 0.0002) return;
+    _scale.animateWith(
+      SpringSimulation(LifeSprings.press, _scale.value, target, 0),
+    );
+  }
+
   void _activate() {
-    HapticFeedback.lightImpact();
+    unawaited(LifeHaptics.fire(widget.haptic));
     if (widget.onTap != null) widget.onTap!();
   }
 
@@ -94,13 +171,6 @@ class _SpringPressableState extends State<SpringPressable> {
   Widget build(BuildContext context) {
     final t = context.tokens;
     final reducedMotion = MediaQuery.disableAnimationsOf(context);
-    final scale = !_enabled
-        ? 1.0
-        : _pressed
-        ? widget.pressedScale
-        : _hovered
-        ? widget.hoverScale
-        : 1.0;
     return Semantics(
       button: true,
       enabled: _enabled,
@@ -126,31 +196,44 @@ class _SpringPressableState extends State<SpringPressable> {
           ),
         },
         onShowHoverHighlight: (value) {
-          if (_hovered != value) setState(() => _hovered = value);
+          if (_hovered == value) return;
+          setState(() => _hovered = value);
+          _syncScale();
         },
         onShowFocusHighlight: (value) {
           if (_focused != value) setState(() => _focused = value);
         },
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
-          onTapDown: _enabled ? (_) => setState(() => _pressed = true) : null,
-          onTapUp: _enabled ? (_) => setState(() => _pressed = false) : null,
-          onTapCancel: _enabled ? () => setState(() => _pressed = false) : null,
+          onTapDown: _enabled
+              ? (_) {
+                  setState(() => _pressed = true);
+                  _syncScale();
+                }
+              : null,
+          onTapUp: _enabled
+              ? (_) {
+                  setState(() => _pressed = false);
+                  _syncScale();
+                }
+              : null,
+          onTapCancel: _enabled
+              ? () {
+                  setState(() => _pressed = false);
+                  _syncScale();
+                }
+              : null,
           onTap: widget.onTap != null ? _activate : null,
           onLongPress: widget.onLongPress == null
               ? null
               : () {
-                  HapticFeedback.lightImpact();
+                  unawaited(LifeHaptics.fire(LifeHaptic.impact));
                   widget.onLongPress!();
                 },
-          child: AnimatedScale(
-            scale: reducedMotion ? 1 : scale,
-            duration: reducedMotion
-                ? Duration.zero
-                : _pressed
-                ? const Duration(milliseconds: 90)
-                : AppMotion.quick,
-            curve: _pressed ? Curves.easeOut : AppMotion.spring,
+          child: AnimatedBuilder(
+            animation: _scale,
+            builder: (context, child) =>
+                Transform.scale(scale: _scale.value, child: child),
             child: AnimatedContainer(
               duration: reducedMotion ? Duration.zero : AppMotion.quick,
               curve: AppMotion.smooth,
@@ -398,26 +481,26 @@ class _SectionPageMotion extends StatelessWidget {
         if (progress >= 1) return child!;
         final travel = incoming
             ? const Interval(
-                0.18,
+                0.08,
                 1,
-                curve: AppMotion.power3Out,
+                curve: AppMotion.detailCurve,
               ).transform(progress)
             : const Interval(
                 0,
-                0.34,
-                curve: Curves.easeInCubic,
+                0.42,
+                curve: AppMotion.detailExitCurve,
               ).transform(progress);
         final fade = incoming
             ? const Interval(
-                0.18,
+                0.08,
                 0.82,
-                curve: Curves.easeOut,
+                curve: AppMotion.detailCurve,
               ).transform(progress)
             : 1 -
                   const Interval(
                     0,
-                    0.34,
-                    curve: Curves.easeIn,
+                    0.42,
+                    curve: AppMotion.detailExitCurve,
                   ).transform(progress);
         final dx = incoming
             ? 0.045 * direction * (1 - travel)
@@ -433,67 +516,11 @@ class _SectionPageMotion extends StatelessWidget {
         // iOS 版多加一层轻微缩放，抄的是 GSAP "power3 + scale settle" 的手感：
         // 新页从 96.8% 弹到原尺寸，旧页退到 98.2%，避免单纯平移的生硬。
         if (Theme.of(context).platform != TargetPlatform.iOS) return content;
-        final scale = incoming
-            ? 0.968 + 0.032 * travel
-            : 1 - 0.018 * travel;
+        final scale = incoming ? 0.968 + 0.032 * travel : 1 - 0.018 * travel;
         return Transform.scale(
           scale: scale.clamp(0.0, 1.0),
           alignment: Alignment.topCenter,
           child: content,
-        );
-      },
-    );
-  }
-}
-
-/// Flutter translation of the GSAP timeline used by route-level navigation.
-class AppPageMotion {
-  const AppPageMotion._();
-
-  static Widget buildRouteTransition(
-    BuildContext context,
-    Animation<double> animation,
-    Animation<double> secondaryAnimation,
-    Widget child,
-  ) {
-    if (MediaQuery.disableAnimationsOf(context)) return child;
-    final enter = CurvedAnimation(
-      parent: animation,
-      curve: AppMotion.expoOut,
-      reverseCurve: AppMotion.power2Out,
-    );
-    final fade = CurvedAnimation(
-      parent: animation,
-      curve: const Interval(0, 0.72, curve: AppMotion.power2Out),
-      reverseCurve: AppMotion.power2Out,
-    );
-    final settle = CurvedAnimation(
-      parent: secondaryAnimation,
-      curve: const Interval(0, 0.72, curve: AppMotion.power3Out),
-    );
-    final viewportHeight = MediaQuery.sizeOf(context).height;
-    return AnimatedBuilder(
-      animation: Listenable.merge([animation, secondaryAnimation]),
-      child: child,
-      builder: (context, child) {
-        final incoming = enter.value;
-        final outgoing = settle.value;
-        final scale =
-            lerpDouble(0.986, 1, incoming)! * lerpDouble(1, 0.988, outgoing)!;
-        final lift = viewportHeight * 0.018 * (1 - incoming) - 6 * outgoing;
-        final tilt = Matrix4.identity()
-          ..setEntry(3, 2, 0.001)
-          ..rotateX(0.012 * (1 - incoming) - 0.008 * outgoing);
-        return Opacity(
-          opacity: fade.value * (1 - outgoing * 0.16),
-          child: Transform(
-            alignment: Alignment.center,
-            transform: tilt,
-            child: Transform.translate(
-              offset: Offset(0, lift),
-              child: Transform.scale(scale: scale, child: child),
-            ),
-          ),
         );
       },
     );

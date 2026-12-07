@@ -382,7 +382,12 @@ class PrivacySettingsScreen extends ConsumerWidget {
     final messenger = ScaffoldMessenger.maybeOf(context);
     final scope = ref.read(accountScopeProvider);
     await ref.read(overviewCacheProvider).clearScope(scope);
-    await clearAccountLocalData(scope);
+    try {
+      await clearAccountLocalData(scope);
+    } on AccountLocalDataClearFailure catch (failure) {
+      messenger?.showSnackBar(SnackBar(content: Text(failure.message)));
+      return;
+    }
     ref.invalidate(phoneHealthProvider);
     ref.invalidate(overviewProvider);
     messenger?.showSnackBar(const SnackBar(content: Text('本机健康缓存与同步指纹已清除')));

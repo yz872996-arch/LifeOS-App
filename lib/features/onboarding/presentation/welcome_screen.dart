@@ -180,7 +180,7 @@ class _ProbeError extends StatelessWidget {
           const SizedBox(width: AppSpacing.sm),
           Expanded(
             child: Text(
-              '这次没检测成功，不影响继续配对。',
+              '这次没检测成功，不影响继续设置。',
               style: Theme.of(context).textTheme.bodySmall
                   ?.copyWith(color: t.textMuted),
             ),

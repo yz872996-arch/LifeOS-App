@@ -4,18 +4,23 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/auth/token_store.dart';
+import '../core/platform/system_integrations.dart';
 import '../core/theme/app_theme.dart';
+import '../core/ui/format.dart';
 import '../core/ui/lifeos_liquid_background.dart';
 import '../core/ui/liquid_glass.dart';
 import '../core/ui/motion.dart';
 import '../features/auth/application/session.dart';
 import '../features/auth/application/scope_storage.dart';
 import '../features/appearance/application/backdrop_settings.dart';
+import '../features/dashboard/application/day_override.dart';
 import '../features/dashboard/application/data_freshness.dart';
 import '../features/dashboard/application/overview_controller.dart';
 import '../features/dashboard/application/overview_refresh_policy.dart';
 import '../features/dashboard/data/overview_cache.dart';
+import '../features/dashboard/domain/overview.dart';
 import '../features/sources/application/phone_health_controller.dart';
+import '../features/settings/application/system_integration_settings.dart';
 import '../features/settings/application/theme_settings.dart';
 import 'router.dart';
 
@@ -31,16 +36,23 @@ class _LifeOsAppState extends ConsumerState<LifeOsApp>
   DateTime _observedDay = _dayOnly(DateTime.now());
   DateTime? _lastOverviewRefreshAt;
   final List<Timer> _settleTimers = [];
+  SystemIntentPayload? _pendingSystemIntent;
+  late final SystemIntegrations _systemIntegrations;
+  ProviderSubscription<AsyncValue<Overview>>? _overviewPublisher;
 
   @override
   void initState() {
     super.initState();
+    _systemIntegrations = ref.read(systemIntegrationsProvider);
     _lastOverviewRefreshAt = DateTime.now();
     WidgetsBinding.instance.addObserver(this);
     // 冷启动也走一次「同步 + 刷新」：缓存先上屏，网络结果到了再替换，
     // 用户能看到顶部的刷新动画，而不是盯着一个看起来没动静的页面。
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
+      unawaited(_systemIntegrations.listen(_handleSystemIntent));
+      unawaited(_consumeSystemIntent());
+      _syncOverviewPublisher(ref.read(sessionProvider).value?.signedIn == true);
       unawaited(_syncThenRefresh(true));
     });
   }
@@ -51,6 +63,8 @@ class _LifeOsAppState extends ConsumerState<LifeOsApp>
       timer.cancel();
     }
     WidgetsBinding.instance.removeObserver(this);
+    _overviewPublisher?.close();
+    _systemIntegrations.clearHandler();
     super.dispose();
   }
 
@@ -65,8 +79,39 @@ class _LifeOsAppState extends ConsumerState<LifeOsApp>
       lastRefreshAt: _lastOverviewRefreshAt,
     );
     _observedDay = _dayOnly(now);
-    if (shouldRefresh) _lastOverviewRefreshAt = now;
-    unawaited(_syncThenRefresh(shouldRefresh));
+    unawaited(_resumeAfterProbe(shouldRefresh));
+  }
+
+  Future<void> _resumeAfterProbe(bool shouldRefresh) async {
+    final session = ref.read(sessionProvider).value;
+    if (shouldRefresh && session?.signedIn == true) {
+      final online = await ref.read(serverOnlineProbeProvider)();
+      if (!mounted) return;
+      if (!online) {
+        ref.read(sessionProvider.notifier).setConnectivityNotice('服务器暂时不可达');
+        // 服务端不可用时仍读取本机 HealthKit，至少让实时心率先更新。
+        await _syncThenRefresh(false);
+        if (mounted) _scheduleReconnectProbe();
+        return;
+      }
+    }
+    if (shouldRefresh) _lastOverviewRefreshAt = DateTime.now();
+    await _syncThenRefresh(shouldRefresh);
+  }
+
+  void _scheduleReconnectProbe() {
+    if (!mounted) return;
+    for (final timer in _settleTimers) {
+      timer.cancel();
+    }
+    _settleTimers
+      ..clear()
+      ..add(
+        Timer(
+          const Duration(seconds: 30),
+          () => unawaited(_resumeAfterProbe(true)),
+        ),
+      );
   }
 
   /// 先把手机端采集的数据推上去，再拉概览；顺序反了会先读到推送前的旧值。
@@ -128,6 +173,88 @@ class _LifeOsAppState extends ConsumerState<LifeOsApp>
     );
   }
 
+  Future<void> _consumeSystemIntent() async {
+    final payload = await _systemIntegrations.consumePendingIntent();
+    if (payload != null) await _handleSystemIntent(payload);
+  }
+
+  Future<void> _handleSystemIntent(SystemIntentPayload payload) async {
+    final session = ref.read(sessionProvider).value;
+    if (session?.signedIn != true) {
+      _pendingSystemIntent = payload;
+      return;
+    }
+    switch (payload.action) {
+      case SystemIntentAction.openToday:
+        ref.read(selectedDayProvider.notifier).select(null);
+        ref.read(routerProvider).go('/');
+        _refreshOverview(force: true);
+        return;
+      case SystemIntentAction.syncHealth:
+        await ref.read(phoneHealthProvider.notifier).syncNow();
+        if (mounted) _refreshOverview(force: true);
+        return;
+      case SystemIntentAction.recordWater:
+        await _recordWater(payload.milliliters);
+        return;
+    }
+  }
+
+  void _syncOverviewPublisher(bool signedIn) {
+    if (signedIn) {
+      _overviewPublisher ??= ref.listenManual<AsyncValue<Overview>>(
+        effectiveOverviewProvider,
+        (_, next) => _publishOverviewSnapshot(next),
+        fireImmediately: true,
+      );
+      return;
+    }
+    final subscription = _overviewPublisher;
+    _overviewPublisher = null;
+    subscription?.close();
+  }
+
+  void _publishOverviewSnapshot(AsyncValue<Overview> value) {
+    value.whenData((overview) {
+      unawaited(
+        _systemIntegrations.publishOverview(
+          overview,
+          liveActivity: ref
+              .read(systemIntegrationSettingsProvider)
+              .liveActivity,
+        ),
+      );
+    });
+  }
+
+  Future<void> _recordWater(int milliliters) async {
+    var overview = ref.read(effectiveOverviewProvider).value;
+    if (overview == null) {
+      await ref.read(overviewProvider.notifier).refresh(force: true);
+      overview = ref.read(effectiveOverviewProvider).value;
+    }
+    if (overview == null || !overview.isToday) return;
+
+    final today = _dayOnly(DateTime.now());
+    final current = ref.read(dayOverrideProvider)[fmtIsoDay(today)];
+    final water = waterAfterRecording(
+      overview: overview,
+      currentWaterMl: current?.waterMl,
+      milliliters: milliliters,
+    );
+    final base = current ?? DayOverride.fromOverview(overview);
+    await ref
+        .read(dayOverrideProvider.notifier)
+        .save(today, base.copyWith(waterMl: water, locked: true));
+    final updated = ref.read(effectiveOverviewProvider).value;
+    if (updated != null) {
+      await _systemIntegrations.publishOverview(
+        updated,
+        liveActivity: ref.read(systemIntegrationSettingsProvider).liveActivity,
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final themePreference = ref.watch(themeSettingsProvider);
@@ -137,12 +264,27 @@ class _LifeOsAppState extends ConsumerState<LifeOsApp>
     ref.listen<String>(accountScopeProvider, (previous, next) {
       if (previous != null && previous != next) {
         unawaited(ref.read(overviewCacheProvider).clearScope(previous));
-        unawaited(clearAccountLocalData(previous));
+        unawaited(
+          clearAccountLocalData(previous).catchError((Object error) {
+            debugPrint('[app] 清理旧账号本地数据失败: $error');
+          }),
+        );
         // 内存里的概览和选中日期都属于旧账号，一起丢掉。
         ref.invalidate(overviewProvider);
         ref.invalidate(selectedDayProvider);
         ref.read(lastSyncedAtProvider.notifier).reset();
+        unawaited(_systemIntegrations.clearHomeScreenSnapshot());
+        unawaited(_systemIntegrations.endLiveActivity());
       }
+    });
+    ref.listen<AsyncValue<SessionState>>(sessionProvider, (_, next) {
+      final signedIn = next.value?.signedIn == true;
+      _syncOverviewPublisher(signedIn);
+      if (!signedIn) return;
+      final pending = _pendingSystemIntent;
+      if (pending == null) return;
+      _pendingSystemIntent = null;
+      unawaited(_handleSystemIntent(pending));
     });
     return MaterialApp.router(
       title: 'LifeOS',
@@ -161,9 +303,7 @@ class _LifeOsAppState extends ConsumerState<LifeOsApp>
           return LiquidGlassHost(
             child: LifeOSLiquidBackground(
               brightness: Theme.of(context).brightness,
-              motionIntensity: MediaQuery.disableAnimationsOf(context)
-                  ? 0
-                  : 1,
+              motionIntensity: MediaQuery.disableAnimationsOf(context) ? 0 : 1,
               child: app,
             ),
           );

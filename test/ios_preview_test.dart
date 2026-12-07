@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
 
@@ -14,6 +15,7 @@ import 'package:lifeos_app/features/auth/domain/user_profile.dart';
 import 'package:lifeos_app/features/dashboard/application/overview_controller.dart';
 import 'package:lifeos_app/features/dashboard/data/dashboard_repository.dart';
 import 'package:lifeos_app/features/dashboard/domain/overview.dart';
+import 'package:lifeos_app/features/dashboard/presentation/greeting.dart';
 import 'package:lifeos_app/features/dashboard/presentation/ios/ios_overview.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:material_ui/material_ui.dart';
@@ -69,10 +71,7 @@ final _overview = Overview(
   ],
   vitals: Vitals(
     // 相对时间必须锚在运行时刻，否则 golden 会随日期漂移。
-    hr: VitalSample(
-      value: 72,
-      at: _now.subtract(const Duration(minutes: 6)),
-    ),
+    hr: VitalSample(value: 72, at: _now.subtract(const Duration(minutes: 6))),
     resting: const VitalSample(value: 54),
     hrv: const HrvSample(value: 62.4, median: 58),
     stress: const StressReading(score: 32, label: '偏低'),
@@ -81,8 +80,7 @@ final _overview = Overview(
 
 class _FakeSessionController extends SessionController {
   @override
-  Future<SessionState> build() async =>
-      const SessionState.signedIn(_user);
+  Future<SessionState> build() async => const SessionState.signedIn(_user);
 }
 
 class _FakeOverviewController extends OverviewController {
@@ -90,8 +88,10 @@ class _FakeOverviewController extends OverviewController {
   Future<Overview> build() async => _overview;
 
   @override
-  Future<String?> refresh({bool force = false, bool background = false}) async =>
-      null;
+  Future<String?> refresh({
+    bool force = false,
+    bool background = false,
+  }) async => null;
 }
 
 Future<void> _loadCjkFont() async {
@@ -120,6 +120,34 @@ Future<void> _loadMaterialIcons() async {
   await loader.load();
 }
 
+/// iOS 页面已改用 Cupertino/SF 风格图标，预览截图需要手动加载该图标字体，
+/// 否则所有图标都会渲染成方框。
+Future<void> _loadCupertinoIcons() async {
+  final configFile = File('.dart_tool/package_config.json');
+  if (!configFile.existsSync()) return;
+  final config = jsonDecode(await configFile.readAsString()) as Map;
+  final packages = (config['packages'] as List).cast<Map>();
+  final root = packages
+      .firstWhere(
+        (package) => package['name'] == 'cupertino_icons',
+        orElse: () => const {},
+      )['rootUri'] as String?;
+  if (root == null) return;
+  final uri = Uri.parse(root);
+  final dir = uri.scheme == 'file' ? uri.toFilePath() : root;
+  final file = File('$dir/assets/CupertinoIcons.ttf');
+  if (!file.existsSync()) return;
+  final bytes = await file.readAsBytes();
+  for (final family in const [
+    'packages/cupertino_icons/CupertinoIcons',
+    'CupertinoIcons',
+  ]) {
+    final loader = FontLoader(family)
+      ..addFont(Future.value(ByteData.view(bytes.buffer)));
+    await loader.load();
+  }
+}
+
 Future<ByteData> _snapshot(GlobalKey key) async {
   final boundary =
       key.currentContext!.findRenderObject()! as RenderRepaintBoundary;
@@ -139,6 +167,7 @@ void main() {
     await initializeDateFormatting('zh_CN');
     await _loadCjkFont();
     await _loadMaterialIcons();
+    await _loadCupertinoIcons();
   });
 
   setUp(() => SharedPreferences.setMockInitialValues({}));
@@ -175,6 +204,9 @@ void main() {
           sessionProvider.overrideWith(_FakeSessionController.new),
           overviewProvider.overrideWith(_FakeOverviewController.new),
           overviewInsightProvider.overrideWith((ref, arg) async => null),
+          greetingNowProvider.overrideWithValue(
+            () => DateTime(2026, 12, 5, 23, 30),
+          ),
         ],
         child: MaterialApp(
           debugShowCheckedModeBanner: false,
@@ -253,6 +285,26 @@ void main() {
     );
   });
 
+  testWidgets('iOS Today 长按明细卡片预览', (tester) async {
+    await pumpPreview(
+      tester,
+      logicalSize: const Size(393, 852),
+      brightness: Brightness.light,
+      padding: const FakeViewPadding(top: 118, bottom: 68),
+    );
+    await tester.longPress(find.text('Today'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('今日需要'), findsOneWidget);
+    expect(find.text('活动目标'), findsWidgets);
+    expect(find.text('基础代谢'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('goldens/ios_energy_sheet.png'),
+    );
+  });
+
   testWidgets('液态背景跟随触控与滚动，不打断页面手势', (tester) async {
     tester.view.physicalSize = const Size(786, 1704);
     tester.view.devicePixelRatio = 2;
@@ -265,10 +317,8 @@ void main() {
           brightness: Brightness.light,
           child: ListView.builder(
             itemCount: 40,
-            itemBuilder: (context, index) => SizedBox(
-              height: 80,
-              child: Text('row $index'),
-            ),
+            itemBuilder: (context, index) =>
+                SizedBox(height: 80, child: Text('row $index')),
           ),
         ),
       ),

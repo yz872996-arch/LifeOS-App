@@ -22,7 +22,7 @@ class FirstRunStore {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setBool(_welcomeKey, true);
     } catch (error) {
-      // The in-memory flag still keeps this session moving to pairing.
+      // The in-memory flag still keeps this session moving to setup.
       debugPrint('[first_run] 保存欢迎页状态失败: $error');
     }
   }

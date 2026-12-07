@@ -210,6 +210,8 @@ class AppMotion {
   static const standard = Duration(milliseconds: 280);
   static const reveal = Duration(milliseconds: 520);
   static const route = Duration(milliseconds: 340);
+  static const detail = route;
+  static const detailExit = standard;
 
   /// GSAP `expo.out`: a fast start that settles without a visible bounce.
   static const page = Duration(milliseconds: 480);
@@ -234,6 +236,11 @@ class AppMotion {
 
   /// GSAP `power4.out`: long tail without overshoot.
   static const power4Out = Cubic(0.23, 1, 0.32, 1);
+
+  /// One curve for pushed details and left/right section changes.
+  static const detailCurve = power3Out;
+  static const detailExitCurve = power2Out;
+  static const flightCurve = power4Out;
 
   /// GSAP `expo.out`: long, soft landing for page-level motion.
   static const expoOut = Cubic(0.19, 1, 0.22, 1);
@@ -582,8 +589,8 @@ class _LifeOsPageTransitionBuilder extends PageTransitionsBuilder {
     if (MediaQuery.disableAnimationsOf(context)) return child;
     final enter = CurvedAnimation(
       parent: animation,
-      curve: AppMotion.power3Out,
-      reverseCurve: AppMotion.power2Out,
+      curve: AppMotion.detailCurve,
+      reverseCurve: AppMotion.detailExitCurve,
     );
     return FadeTransition(
       opacity: enter,

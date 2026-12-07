@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lifeos_app/core/api/api_failure.dart';
+import 'package:lifeos_app/core/auth/session_lease.dart';
 import 'package:lifeos_app/core/auth/token_store.dart';
 import 'package:lifeos_app/core/ui/error_text.dart';
 import 'package:lifeos_app/core/ui/format.dart';
@@ -47,6 +48,20 @@ const _assessment = FitAssessment(
   effortDaysMax: 2,
   confidence: 'high',
 );
+
+const _accountLease = SessionLease(
+  epoch: 1,
+  scope: 'http://server|user-a',
+  serverUrl: 'http://server',
+  signedIn: true,
+  userId: 'user-a',
+  tokenHash: '0123456789abcdef',
+);
+
+class _AccountLeaseController extends SessionLeaseController {
+  @override
+  SessionLease build() => _accountLease;
+}
 
 Overview _overview(DateTime day, {double intake = 1200}) {
   return Overview(
@@ -95,6 +110,22 @@ class _FlakySecureStore implements SecureKeyValueStore {
   @override
   Future<void> delete(String key) async {
     values.remove(key);
+  }
+}
+
+class _BlockingSecureStore extends _FlakySecureStore {
+  final userWriteStarted = Completer<void>();
+  final releaseUserWrite = Completer<void>();
+  bool blockNextUserWrite = false;
+
+  @override
+  Future<void> write(String key, String value) async {
+    if (key == 'lifeos.user_profile' && blockNextUserWrite) {
+      blockNextUserWrite = false;
+      userWriteStarted.complete();
+      await releaseUserWrite.future;
+    }
+    await super.write(key, value);
   }
 }
 
@@ -236,6 +267,41 @@ void main() {
     expect(storage.values['lifeos.device_token'], 'old-token');
   });
 
+  test('会话写入按调用顺序串行，旧资料不会在新账号保存后复活', () async {
+    final storage = _BlockingSecureStore();
+    final store = TokenStore(storage);
+    await store.init();
+    await store.saveSession(
+      token: 'token-a',
+      serverUrl: 'http://server',
+      label: 'A',
+      platform: 'ios',
+      userJson: jsonEncode({'id': 'user-a'}),
+    );
+    final leaseA = store.sessionLease;
+    storage.blockNextUserWrite = true;
+
+    final staleWrite = store.saveUserJsonIfLease(
+      leaseA,
+      jsonEncode({'id': 'user-a', 'display_name': 'A 的旧名字'}),
+    );
+    await storage.userWriteStarted.future;
+    final loginB = store.saveSession(
+      token: 'token-b',
+      serverUrl: 'http://server',
+      label: 'B',
+      platform: 'ios',
+      userJson: jsonEncode({'id': 'user-b'}),
+    );
+    storage.releaseUserWrite.complete();
+
+    expect(await staleWrite, isTrue);
+    await loginB;
+    expect(store.cachedToken, 'token-b');
+    expect(store.cachedUserId, 'user-b');
+    expect(storage.values['lifeos.user_profile'], contains('user-b'));
+  });
+
   test('locked-only day override is persisted', () {
     final original = _overview(DateTime(2026, 12, 1));
     final locked = DayOverride.fromOverview(original, locked: true);
@@ -249,7 +315,7 @@ void main() {
 
   test('首次磁盘读取不会让已删除的手动修正复活', () async {
     final day = DateTime(2026, 12, 1);
-    const scope = 'local|anonymous';
+    const scope = 'http://server|user-a';
     final storageKey = DayOverrideController.storageKey(scope);
     SharedPreferences.setMockInitialValues({
       storageKey: jsonEncode({
@@ -259,7 +325,11 @@ void main() {
         ).toJson(),
       }),
     });
-    final container = ProviderContainer();
+    final container = ProviderContainer(
+      overrides: [
+        sessionLeaseProvider.overrideWith(_AccountLeaseController.new),
+      ],
+    );
     addTearDown(container.dispose);
 
     final notifier = container.read(dayOverrideProvider.notifier);
@@ -297,7 +367,7 @@ void main() {
   test('首次加载期间的手动修正不会互相覆盖', () async {
     final first = DateTime(2026, 12, 1);
     final second = DateTime(2026, 12, 2);
-    const scope = 'local|anonymous';
+    const scope = 'http://server|user-a';
     final storageKey = DayOverrideController.storageKey(scope);
     SharedPreferences.setMockInitialValues({
       storageKey: jsonEncode({
@@ -307,7 +377,11 @@ void main() {
         ).toJson(),
       }),
     });
-    final container = ProviderContainer();
+    final container = ProviderContainer(
+      overrides: [
+        sessionLeaseProvider.overrideWith(_AccountLeaseController.new),
+      ],
+    );
     addTearDown(container.dispose);
 
     final notifier = container.read(dayOverrideProvider.notifier);

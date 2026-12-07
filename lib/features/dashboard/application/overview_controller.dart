@@ -3,10 +3,12 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/api/api_failure.dart';
+import '../../../core/auth/session_lease.dart';
 import '../../../core/auth/token_store.dart';
 import '../../../core/platform/app_startup_diagnostics.dart';
 import '../../../core/ui/format.dart';
 import '../../auth/application/session.dart';
+import '../../sources/application/phone_health_controller.dart';
 import 'data_freshness.dart';
 import 'day_override.dart';
 import '../data/dashboard_repository.dart';
@@ -21,7 +23,7 @@ class SelectedDayController extends Notifier<DateTime?> {
   @override
   DateTime? build() {
     // 换账号就回到今天，别把上一个账号选的历史日期带过来。
-    ref.watch(accountScopeProvider);
+    ref.watch(sessionLeaseProvider);
     ref.keepAlive();
     return null;
   }
@@ -49,16 +51,47 @@ final overviewRefreshingProvider =
 final effectiveOverviewProvider = Provider<AsyncValue<Overview>>((ref) {
   final async = ref.watch(overviewProvider);
   final overrides = ref.watch(dayOverrideProvider);
+  final phoneHealth = ref.watch(phoneHealthProvider).value;
   return async.whenData((overview) {
-    return applyDayOverride(overview, overrides[fmtIsoDay(overview.date)]);
+    final corrected = applyDayOverride(
+      overview,
+      overrides[fmtIsoDay(overview.date)],
+    );
+    return applyLatestPhoneHeartRate(corrected, phoneHealth);
   });
 });
+
+/// 服务端概览可能还没落库到刚才的 HealthKit 样本；今天直接叠加本机最新值。
+/// 历史日期不参与，防止昨天的样本被当成今天的实时心率。
+Overview applyLatestPhoneHeartRate(
+  Overview overview,
+  PhoneHealthState? phoneHealth,
+) {
+  if (!overview.isToday || phoneHealth == null) return overview;
+  final value = phoneHealth.latestHr;
+  final at = phoneHealth.latestHrAt;
+  if (value == null || value <= 0 || at == null) return overview;
+
+  final existing = overview.vitals.hr;
+  if (existing?.at != null && !at.isAfter(existing!.at!)) return overview;
+  final source = phoneHealth.latestHrSource?.trim();
+  return overview.copyWith(
+    vitals: overview.vitals.copyWith(
+      hr: VitalSample(
+        value: value,
+        at: at,
+        day: phoneHealth.latestHrDay ?? DateTime(at.year, at.month, at.day),
+        source: source == null || source.isEmpty ? null : source,
+      ),
+    ),
+  );
+}
 
 /// 首页微型趋势：近 7 天概览一次取回；失败时静默降级为“暂无趋势”。
 final overviewTrendProvider = FutureProvider.autoDispose<List<Overview>>((
   ref,
 ) async {
-  ref.watch(accountScopeProvider);
+  ref.watch(sessionLeaseProvider);
   final end = ref.watch(selectedDayProvider) ?? DateTime.now();
   final repository = ref.read(dashboardRepositoryProvider);
   try {
@@ -92,13 +125,14 @@ class OverviewController extends AsyncNotifier<Overview> {
   @override
   FutureOr<Overview> build() {
     // 账号切换必须重新取数，否则 B 登录后首屏会先看到 A 的睡眠/心率/支出。
-    ref.watch(accountScopeProvider);
+    ref.watch(sessionLeaseProvider);
     _cancelRetry();
     _retryAttempt = 0;
     _unreachableStreak = 0;
     _generation++;
     final day = ref.watch(selectedDayProvider);
     final generation = _generation;
+    final lease = ref.read(sessionLeaseProvider);
     final repository = ref.read(dashboardRepositoryProvider);
     final immediate = repository.cachedOverviewNow(day: day);
     if (immediate != null) {
@@ -107,26 +141,39 @@ class OverviewController extends AsyncNotifier<Overview> {
       final cachedAt = repository.cachedOverviewFetchedAtNow(day: day);
       if (cachedAt != null) {
         scheduleMicrotask(() {
-          if (!ref.mounted) return;
+          if (!ref.mounted ||
+              generation != _generation ||
+              !lease.sameSession(ref.read(sessionLeaseProvider))) {
+            return;
+          }
           ref.read(lastSyncedAtProvider.notifier).seed(cachedAt);
         });
       }
       unawaited(
-        _applyOutcome(_fetch(day, generation, fresh: true), generation),
+        _applyOutcome(
+          _fetch(day, generation, lease: lease, fresh: true),
+          generation,
+        ),
       );
       return immediate;
     }
-    return _loadFirst(day, generation);
+    return _loadFirst(day, generation, lease);
   }
 
-  Future<Overview> _loadFirst(DateTime? day, int generation) async {
+  Future<Overview> _loadFirst(
+    DateTime? day,
+    int generation,
+    SessionLease lease,
+  ) async {
     // 网络先出发，磁盘缓存并行读；缓存若先到仍可抢在首帧展示。
-    final network = _fetch(day, generation, fresh: false);
+    final network = _fetch(day, generation, lease: lease, fresh: false);
     final cached = await ref
         .read(dashboardRepositoryProvider)
         .cachedOverview(day: day);
     if (cached != null) {
-      if (ref.mounted && generation == _generation) {
+      if (ref.mounted &&
+          generation == _generation &&
+          lease.sameSession(ref.read(sessionLeaseProvider))) {
         AppStartupDiagnostics.markDataReady();
         ref
             .read(lastSyncedAtProvider.notifier)
@@ -152,11 +199,14 @@ class OverviewController extends AsyncNotifier<Overview> {
   Future<_OverviewLoadOutcome> _fetch(
     DateTime? day,
     int generation, {
+    required SessionLease lease,
     required bool fresh,
   }) {
     final active = _inFlight;
     if (active != null && _inFlightGeneration == generation) return active;
-    final pending = _capture(_load(day, fresh: fresh));
+    final pending = _capture(
+      _load(day, generation, lease: lease, fresh: fresh),
+    );
     _inFlight = pending;
     _inFlightGeneration = generation;
     _setRefreshing(generation, true);
@@ -276,7 +326,8 @@ class OverviewController extends AsyncNotifier<Overview> {
     }
     final generation = ++_generation;
     final day = ref.read(selectedDayProvider);
-    final outcome = await _fetch(day, generation, fresh: true);
+    final lease = ref.read(sessionLeaseProvider);
+    final outcome = await _fetch(day, generation, lease: lease, fresh: true);
     return _applyRefreshOutcome(outcome, generation, background: background);
   }
 
@@ -313,11 +364,23 @@ class OverviewController extends AsyncNotifier<Overview> {
     return '刷新失败，请稍后再试';
   }
 
-  Future<Overview> _load(DateTime? day, {bool fresh = false}) async {
+  Future<Overview> _load(
+    DateTime? day,
+    int generation, {
+    required SessionLease lease,
+    bool fresh = false,
+  }) async {
     try {
       final overview = await ref
           .read(dashboardRepositoryProvider)
           .overview(day: day, fresh: fresh);
+      // 所有跨 provider 的副作用都必须发生在会话校验之后，否则旧账号的
+      // 晚到响应会刷新新账号的“更新于”，或清理新账号同日期的手动修正。
+      if (!ref.mounted ||
+          generation != _generation ||
+          !lease.sameSession(ref.read(sessionLeaseProvider))) {
+        return overview;
+      }
       ref.read(lastSyncedAtProvider.notifier).mark(DateTime.now());
       // 新数据入库后，未锁定的手动修正自动让位。
       unawaited(ref.read(dayOverrideProvider.notifier).reconcile(overview));

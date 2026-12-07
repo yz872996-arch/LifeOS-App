@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/api/api_client.dart';
 import '../../../core/api/api_failure.dart';
 import '../../../core/auth/token_store.dart';
+import '../../../core/auth/session_lease.dart';
 import '../../../core/config/app_config.dart';
 import '../../../core/platform/device_info.dart';
 import '../data/auth_repository.dart';
@@ -41,6 +42,30 @@ final serverReachabilityProbeProvider = Provider<Future<bool> Function(String)>(
     };
   },
 );
+
+/// 回前台时先用短超时探一下当前服务器，再决定要不要发正常业务请求。
+/// 这样手机刚解锁、隧道还没恢复时，不会把一次普通抖动直接升级成超时提示。
+final serverOnlineProbeProvider = Provider<Future<bool> Function()>((ref) {
+  return () async {
+    final baseUrl = ref.read(serverUrlProvider);
+    if (baseUrl.trim().isEmpty) return false;
+    final client = ApiClient(baseUrl: baseUrl);
+    try {
+      await client.getJson(
+        '/api/health',
+        authenticated: false,
+        connectTimeout: const Duration(seconds: 2),
+        receiveTimeout: const Duration(seconds: 2),
+        retryOnUnreachable: false,
+      );
+      return true;
+    } catch (_) {
+      return false;
+    } finally {
+      client.close();
+    }
+  };
+});
 
 class SessionState {
   const SessionState.signedOut({this.notice})
@@ -97,10 +122,12 @@ class SessionController extends AsyncNotifier<SessionState> {
   }
 
   Future<void> _revalidateSession(TokenStore store, int generation) async {
+    final lease = store.sessionLease;
     try {
       final snapshot = await _meWithServerFallback();
       if (!ref.mounted ||
           generation != _generation ||
+          !lease.sharesCredential(store.sessionLease) ||
           (store.cachedToken ?? '').isEmpty) {
         return;
       }
@@ -111,19 +138,27 @@ class SessionController extends AsyncNotifier<SessionState> {
           family: snapshot.family,
         ),
       );
-      await _remember(snapshot.user, snapshot.family);
-      ref.read(accountScopeProvider.notifier).refresh();
+      await _remember(snapshot.user, snapshot.family, expectedLease: lease);
+      ref.read(sessionLeaseProvider.notifier).refresh();
     } on ApiFailure catch (failure) {
       if (!ref.mounted || generation != _generation) return;
       if (failure.isUnauthorized) {
-        await store.clearToken();
-        ref.read(accountScopeProvider.notifier).refresh();
+        // 新登录可能已经开始排队写安全存储，但 sessionLeaseProvider 还没刷新。
+        // 直接看 TokenStore 的当前 epoch，旧会话迟到的 401 不能清掉新登录。
+        final currentLease = ref.read(tokenStoreProvider).sessionLease;
+        if (!lease.sharesCredential(currentLease)) return;
+        try {
+          await store.clearToken();
+        } on TokenClearFailure catch (clearFailure) {
+          debugPrint('[session] 清理失效令牌失败: ${clearFailure.message}');
+        }
+        ref.read(sessionLeaseProvider.notifier).refresh();
         state = const AsyncData(SessionState.signedOut(notice: '登录已失效，请重新登录'));
         return;
       }
       // 换地址时会把令牌丢掉；本地已经没有凭证，就别再显示“离线已登录”。
       if ((store.cachedToken ?? '').isEmpty) {
-        ref.read(accountScopeProvider.notifier).refresh();
+        ref.read(sessionLeaseProvider.notifier).refresh();
         state = const AsyncData(
           SessionState.signedOut(notice: '服务器地址已失效，请重新登录'),
         );
@@ -323,7 +358,7 @@ class SessionController extends AsyncNotifier<SessionState> {
           ? null
           : jsonEncode(result.family!.toJson()),
     );
-    ref.read(accountScopeProvider.notifier).refresh();
+    ref.read(sessionLeaseProvider.notifier).refresh();
     ref.read(serverUrlProvider.notifier).applyLoaded(result.baseUrl);
     return SessionState.signedIn(
       result.user,
@@ -332,33 +367,59 @@ class SessionController extends AsyncNotifier<SessionState> {
     );
   }
 
-  Future<void> _remember(UserProfile user, FamilyInfo? family) async {
-    await ref
-        .read(tokenStoreProvider)
-        .saveUserJson(
-          jsonEncode(user.toJson()),
-          familyJson: family == null ? null : jsonEncode(family.toJson()),
-        );
+  Future<bool> _remember(
+    UserProfile user,
+    FamilyInfo? family, {
+    SessionLease? expectedLease,
+  }) async {
+    final store = ref.read(tokenStoreProvider);
+    final userJson = jsonEncode(user.toJson());
+    final familyJson = family == null ? null : jsonEncode(family.toJson());
+    if (expectedLease != null) {
+      return store.saveUserJsonIfLease(
+        expectedLease,
+        userJson,
+        familyJson: familyJson,
+      );
+    }
+    await store.saveUserJson(userJson, familyJson: familyJson);
+    return true;
   }
 
   Future<String?> updateProfile({String? displayName, String? avatar}) async {
+    final before = state.value;
+    if (before == null || !before.signedIn || before.user == null) {
+      return '登录状态已变化，请重新登录';
+    }
+    final userId = before.user!.id;
+    final generation = _generation;
+    final store = ref.read(tokenStoreProvider);
+    final lease = ref.read(sessionLeaseProvider);
+    if (!lease.hasResolvedIdentity) return '登录状态已变化，请重新登录';
     try {
       final user = await ref
           .read(authRepositoryProvider)
           .updateProfile(displayName: displayName, avatar: avatar);
+      if (!ref.mounted || generation != _generation) return null;
       final current = state.value;
-      if (current != null && current.signedIn) {
-        state = AsyncData(
-          SessionState.signedIn(
-            user,
-            device: current.device,
-            family: current.family,
-            offline: current.offline,
-            notice: current.notice,
-          ),
-        );
-        await _remember(user, current.family);
+      if (current == null ||
+          !current.signedIn ||
+          current.user?.id != userId ||
+          !lease.sameSession(store.sessionLease) ||
+          user.id != userId) {
+        // 请求在途时已经切号，旧响应直接丢弃。
+        return null;
       }
+      state = AsyncData(
+        SessionState.signedIn(
+          user,
+          device: current.device,
+          family: current.family,
+          offline: current.offline,
+          notice: current.notice,
+        ),
+      );
+      await _remember(user, current.family, expectedLease: lease);
       return null;
     } on ApiFailure catch (failure) {
       return failure.message;
@@ -367,55 +428,11 @@ class SessionController extends AsyncNotifier<SessionState> {
     }
   }
 
-  /// 兼容旧版本配对流程；新界面只使用账号登录。
-  Future<String?> pair({
-    required String baseUrl,
-    required String code,
-    required String deviceName,
-  }) async {
-    final store = ref.read(tokenStoreProvider);
-    try {
-      final result = await ref
-          .read(authRepositoryProvider)
-          .pair(
-            baseUrl: baseUrl,
-            code: code.trim(),
-            deviceName: deviceName.trim(),
-            platform: platformName(),
-          );
-      final user = UserProfile(
-        id: result.device.id,
-        username: '',
-        displayName: result.device.label,
-        avatar: '',
-        role: result.device.role,
-        familyId: 'legacy',
-        familyName: 'LifeOS 家庭',
-      );
-      await store.saveSession(
-        token: result.token,
-        serverUrl: result.baseUrl,
-        label: result.device.label,
-        platform: result.device.platform,
-        userJson: jsonEncode(user.toJson()),
-      );
-      _generation++;
-      ref.read(accountScopeProvider.notifier).refresh();
-      ref.read(serverUrlProvider.notifier).applyLoaded(result.baseUrl);
-      state = AsyncData(SessionState.signedIn(user, device: result.device));
-      return null;
-    } on ApiFailure catch (failure) {
-      return failure.message;
-    } catch (_) {
-      return '配对失败，请稍后再试';
-    }
-  }
-
   /// 返回 null 表示退出成功；返回文字表示本地凭证删不掉，界面要提示。
   Future<String?> signOut() async {
     _generation++;
     final current = state.value;
-    final scope = ref.read(accountScopeProvider);
+    final lease = ref.read(sessionLeaseProvider);
     if (current != null && current.signedIn) {
       try {
         await ref.read(authRepositoryProvider).revoke();
@@ -423,40 +440,67 @@ class SessionController extends AsyncNotifier<SessionState> {
         // 离线或令牌已失效时，本地退出优先。
       }
     }
+    String? localError;
     try {
       await ref.read(tokenStoreProvider).clearToken();
     } on TokenClearFailure catch (failure) {
       // 磁盘上的令牌没删掉：保持已登录，免得冷启动又“自动登录”。
-      return failure.message;
+      if (!failure.credentialsCleared) return failure.message;
+      localError = failure.message;
     }
-    await clearAccountLocalData(scope);
-    ref.read(accountScopeProvider.notifier).refresh();
+    try {
+      await clearAccountLocalData(lease.scope);
+    } on AccountLocalDataClearFailure catch (failure) {
+      localError = failure.message;
+    }
+    ref.read(sessionLeaseProvider.notifier).refresh();
     state = const AsyncData(SessionState.signedOut());
-    return null;
+    return localError;
   }
 
   Future<void>? _unauthorizedCleanup;
 
   /// 401 的统一入口：多个请求同时失败时只清理一次登录态。
-  Future<void> handleUnauthorized() {
+  Future<void> handleUnauthorized({
+    required int failedEpoch,
+    required String failedTokenHash,
+  }) {
+    // 保存新会话时 TokenStore 会先推进 epoch。这里读 TokenStore 而不是
+    // 只读 provider，可以覆盖“新登录已开始、provider 尚未刷新”的窗口。
+    final current = ref.read(tokenStoreProvider).sessionLease;
+    // 旧账号请求迟到的 401 不能清掉新账号的登录态。
+    if (current.epoch != failedEpoch || current.tokenHash != failedTokenHash) {
+      return Future<void>.value();
+    }
     _generation++;
-    final current = state.value;
-    if (current != null && !current.signedIn) return Future<void>.value();
-    return _unauthorizedCleanup ??= _cleanupUnauthorized().whenComplete(() {
-      _unauthorizedCleanup = null;
-    });
+    final generation = _generation;
+    final session = state.value;
+    if (session != null && !session.signedIn) return Future<void>.value();
+    return _unauthorizedCleanup ??= _cleanupUnauthorized(current, generation)
+        .whenComplete(() {
+          _unauthorizedCleanup = null;
+        });
   }
 
-  Future<void> _cleanupUnauthorized() async {
-    final scope = ref.read(accountScopeProvider);
+  Future<void> _cleanupUnauthorized(SessionLease lease, int generation) async {
     try {
       await ref.read(tokenStoreProvider).clearToken();
     } on TokenClearFailure catch (failure) {
       // 服务端已经拒绝这个令牌，内存里照样登出；残留的旧令牌下次会被 401 再清一次。
       debugPrint('[session] 清理令牌失败: ${failure.message}');
     }
-    await clearAccountLocalData(scope);
-    ref.read(accountScopeProvider.notifier).refresh();
+    if (!ref.mounted || generation != _generation) return;
+    final current = ref.read(sessionLeaseProvider);
+    if (current.tokenHash != null && current.tokenHash != lease.tokenHash) {
+      return;
+    }
+    try {
+      await clearAccountLocalData(lease.scope);
+    } on AccountLocalDataClearFailure catch (failure) {
+      debugPrint('[session] 清理本地账号数据失败: ${failure.message}');
+    }
+    if (!ref.mounted || generation != _generation) return;
+    ref.read(sessionLeaseProvider.notifier).refresh();
     state = const AsyncData(SessionState.signedOut(notice: '登录已失效，请重新登录'));
   }
 }
@@ -464,5 +508,10 @@ class SessionController extends AsyncNotifier<SessionState> {
 /// 各 provider 处理 `ApiFailure` 时统一调用这里，不要各自再写一遍 401 分支。
 Future<void> reportUnauthorized(Ref ref, ApiFailure failure) async {
   if (!failure.isUnauthorized) return;
-  await ref.read(sessionProvider.notifier).handleUnauthorized();
+  final epoch = failure.sessionEpoch;
+  final tokenHash = failure.sessionTokenHash;
+  if (epoch == null || tokenHash == null) return;
+  await ref
+      .read(sessionProvider.notifier)
+      .handleUnauthorized(failedEpoch: epoch, failedTokenHash: tokenHash);
 }

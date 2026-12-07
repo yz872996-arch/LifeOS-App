@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../../core/auth/session_lease.dart';
 import '../../../core/auth/token_store.dart';
 
 enum AppThemePreference { system, light, dark }
@@ -29,28 +30,36 @@ class ThemeSettingsController extends Notifier<AppThemePreference> {
   final AppThemePreference? initial;
   final String? initialScope;
   bool _dirty = false;
-  String _scope = 'local|anonymous';
+  SessionLease _lease = const SessionLease.anonymous();
 
   @override
   AppThemePreference build() {
-    _scope = ref.watch(accountScopeProvider);
-    if (initial != null && initialScope == _scope) {
-      unawaited(_migrateLegacy(_scope));
+    final lease = ref.watch(sessionLeaseProvider);
+    _dirty = false;
+    _lease = lease;
+    if (initial != null && initialScope == lease.scope) {
+      unawaited(_migrateLegacy(lease));
       return initial!;
     }
-    _load(_scope);
+    _load(lease);
     return AppThemePreference.system;
   }
 
-  String _keyFor(String scope) => '$_key.${Uri.encodeComponent(scope)}';
+  String _keyFor(SessionLease lease) =>
+      '$_key.${Uri.encodeComponent(lease.scope)}';
 
-  Future<void> _load(String scope) async {
+  bool _isLeaseCurrent(SessionLease lease) {
+    return ref.mounted && lease.sameSession(ref.read(sessionLeaseProvider));
+  }
+
+  Future<void> _load(SessionLease lease) async {
     final prefs = await SharedPreferences.getInstance();
-    var value = prefs.getString(_keyFor(scope));
+    var value = prefs.getString(_keyFor(lease));
     if (value == null) {
       value = prefs.getString(_key);
       if (value != null) {
-        await prefs.setString(_keyFor(scope), value);
+        if (!_isLeaseCurrent(lease)) return;
+        await prefs.setString(_keyFor(lease), value);
         await prefs.remove(_key);
       }
     }
@@ -58,14 +67,16 @@ class ThemeSettingsController extends Notifier<AppThemePreference> {
       (item) => item.name == value,
       orElse: () => AppThemePreference.system,
     );
-    if (!_dirty && scope == _scope) state = loaded;
+    if (!_dirty && _isLeaseCurrent(lease)) state = loaded;
   }
 
   Future<void> select(AppThemePreference value) async {
+    final lease = _lease;
     _dirty = true;
     state = value;
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_keyFor(_scope), value.name);
+    if (!_isLeaseCurrent(lease)) return;
+    await prefs.setString(_keyFor(lease), value.name);
   }
 
   static AppThemePreference read(
@@ -81,13 +92,15 @@ class ThemeSettingsController extends Notifier<AppThemePreference> {
     );
   }
 
-  Future<void> _migrateLegacy(String scope) async {
+  Future<void> _migrateLegacy(SessionLease lease) async {
     final prefs = await SharedPreferences.getInstance();
-    final scoped = _keyFor(scope);
+    final scoped = _keyFor(lease);
     if (prefs.getString(scoped) != null) return;
     final legacy = prefs.getString(_key);
     if (legacy == null) return;
+    if (!_isLeaseCurrent(lease)) return;
     await prefs.setString(scoped, legacy);
+    if (!_isLeaseCurrent(lease)) return;
     await prefs.remove(_key);
   }
 }

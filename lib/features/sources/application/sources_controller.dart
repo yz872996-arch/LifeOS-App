@@ -1,5 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/auth/session_lease.dart';
+import '../../../core/auth/token_store.dart';
 import '../data/fit_repository.dart';
 import '../data/probe_service.dart';
 import '../domain/device_probe.dart';
@@ -53,9 +55,20 @@ class SourcesState {
 }
 
 class SourcesController extends AsyncNotifier<SourcesState> {
+  SessionLease _lease = const SessionLease.anonymous();
+  int _generation = 0;
+
   @override
   Future<SourcesState> build() async {
+    final lease = ref.watch(sessionLeaseProvider);
+    final generation = ++_generation;
+    _lease = lease;
     final probe = await ref.read(probeServiceProvider).probe();
+    if (!ref.mounted ||
+        generation != _generation ||
+        !lease.sameSession(ref.read(sessionLeaseProvider))) {
+      throw StateError('account scope changed while probing');
+    }
     final answers = FitAnswers(vendor: _guessVendor(probe));
     return SourcesState(
       probe: probe,
@@ -65,8 +78,15 @@ class SourcesController extends AsyncNotifier<SourcesState> {
   }
 
   Future<void> reProbe() async {
+    final lease = _lease;
+    final generation = _generation;
     final current = state.value;
     final probe = await ref.read(probeServiceProvider).probe();
+    if (!ref.mounted ||
+        generation != _generation ||
+        !lease.sameSession(ref.read(sessionLeaseProvider))) {
+      return;
+    }
     final answers = current?.answers ?? FitAnswers(vendor: _guessVendor(probe));
     state = AsyncData(
       SourcesState(
@@ -90,6 +110,8 @@ class SourcesController extends AsyncNotifier<SourcesState> {
   }
 
   Future<void> explainWithAi() async {
+    final lease = _lease;
+    final generation = _generation;
     final current = state.value;
     if (current == null || current.aiLoading) return;
     state = AsyncData(
@@ -102,6 +124,11 @@ class SourcesController extends AsyncNotifier<SourcesState> {
           answers: current.answers,
           assessment: current.assessment,
         );
+    if (!ref.mounted ||
+        generation != _generation ||
+        !lease.sameSession(ref.read(sessionLeaseProvider))) {
+      return;
+    }
     final latest = state.value;
     if (latest == null) return;
     state = AsyncData(

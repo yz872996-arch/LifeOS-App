@@ -19,6 +19,32 @@ class ApiClient {
   late Dio _dio;
   DateTime _lastUsedAt = DateTime.now();
 
+  String? _tokenFrom(DioException error) {
+    final raw = error.requestOptions.headers['Authorization']?.toString();
+    if (raw == null || !raw.startsWith('Bearer ')) return null;
+    final token = raw.substring('Bearer '.length).trim();
+    return token.isEmpty ? null : token;
+  }
+
+  int? _epochFrom(DioException error) {
+    final value = error.requestOptions.extra['session_epoch'];
+    return value is int ? value : null;
+  }
+
+  String? _tokenHashFrom(DioException error) {
+    final value = error.requestOptions.extra['session_token_hash'];
+    return value is String && value.isNotEmpty ? value : null;
+  }
+
+  ApiFailure _failureFrom(DioException error) {
+    return ApiFailure.fromDio(
+      error,
+      authToken: _tokenFrom(error),
+      sessionEpoch: _epochFrom(error),
+      sessionTokenHash: _tokenHashFrom(error),
+    );
+  }
+
   /// 空闲超过这个时长就先丢掉连接池。公共隧道/反向代理通常在 1 分钟左右
   /// 回收空闲 keep-alive 连接，而客户端并不知道，下一次请求会复用一条
   /// 已经死掉的 socket，表现就是“放着不动一会儿，再点就转圈到超时”。
@@ -39,6 +65,9 @@ class ApiClient {
           final token = tokenStore?.cachedToken;
           if (needsAuth && token != null && token.isNotEmpty) {
             options.headers['Authorization'] = 'Bearer $token';
+            final lease = tokenStore!.sessionLease;
+            options.extra['session_epoch'] = lease.epoch;
+            options.extra['session_token_hash'] = lease.tokenHash;
           }
           handler.next(options);
         },
@@ -87,7 +116,7 @@ class ApiClient {
         _lastUsedAt = DateTime.now();
         return _asMap(response.data);
       } on DioException catch (error) {
-        final failure = ApiFailure.fromDio(error);
+        final failure = _failureFrom(error);
         // 手机刚唤醒、Funnel 换路由时第一次连接常被卡掉；
         // GET 是幂等的，退避后补一次能救回大部分“打开就超时”。
         final canRetry =
@@ -125,7 +154,7 @@ class ApiClient {
       _lastUsedAt = DateTime.now();
       return _asMap(response.data);
     } on DioException catch (error) {
-      throw ApiFailure.fromDio(error);
+      throw _failureFrom(error);
     }
   }
 
@@ -144,7 +173,7 @@ class ApiClient {
       _lastUsedAt = DateTime.now();
       return _asMap(response.data);
     } on DioException catch (error) {
-      throw ApiFailure.fromDio(error);
+      throw _failureFrom(error);
     }
   }
 
@@ -169,7 +198,7 @@ class ApiClient {
       _lastUsedAt = DateTime.now();
       return _asMap(response.data);
     } on DioException catch (error) {
-      throw ApiFailure.fromDio(error);
+      throw _failureFrom(error);
     }
   }
 

@@ -1,15 +1,18 @@
 import 'dart:async';
 import 'dart:ui' show ImageFilter, lerpDouble;
 
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../core/theme/app_theme.dart';
+import '../core/ui/life_icons.dart';
 import '../core/ui/liquid_glass.dart';
 import '../core/ui/motion.dart';
 import '../core/ui/user_avatar.dart';
 import '../features/auth/application/session.dart';
+import '../features/settings/presentation/settings_quick_sheet.dart';
 
 enum AppSection { overview, totals, ledger, discover, settings }
 
@@ -37,6 +40,14 @@ extension AppSectionX on AppSection {
     AppSection.discover => Icons.explore_rounded,
     AppSection.settings => Icons.tune_rounded,
   };
+
+  IconData get iosIcon => switch (this) {
+    AppSection.overview => LifeIcons.overview,
+    AppSection.totals => LifeIcons.totals,
+    AppSection.ledger => LifeIcons.ledger,
+    AppSection.discover => LifeIcons.discover,
+    AppSection.settings => LifeIcons.settings,
+  };
 }
 
 class FrameAction {
@@ -44,10 +55,12 @@ class FrameAction {
     required this.tooltip,
     required this.icon,
     required this.onPressed,
+    this.iosIcon,
   });
 
   final String tooltip;
   final IconData icon;
+  final IconData? iosIcon;
   final VoidCallback onPressed;
 }
 
@@ -80,7 +93,7 @@ class AppFrame extends ConsumerWidget {
     final padding = MediaQuery.viewPaddingOf(context);
     if (_isIOS(context)) {
       // iOS：状态栏 + 灵动岛安全区 + 44pt 悬浮导航栏 + 呼吸间距。
-      return padding.top + 52 + AppSpacing.lg;
+      return padding.top + _iosBarHeight(context, 52) + AppSpacing.lg;
     }
     return padding.top + _topSafeGap + topBarHeight + AppSpacing.sm;
   }
@@ -90,7 +103,7 @@ class AppFrame extends ConsumerWidget {
     final padding = MediaQuery.viewPaddingOf(context);
     if (_isIOS(context)) {
       // iOS：49pt 标签栏 + Home 指示条 + 呼吸间距。
-      return padding.bottom + 56 + AppSpacing.lg;
+      return padding.bottom + _iosBarHeight(context, 56) + AppSpacing.lg;
     }
     return padding.bottom + 10 + 64 + AppSpacing.md;
   }
@@ -98,12 +111,30 @@ class AppFrame extends ConsumerWidget {
   static bool _isIOS(BuildContext context) =>
       Theme.of(context).platform == TargetPlatform.iOS;
 
+  static double iosTopBarHeight(BuildContext context) =>
+      _iosBarHeight(context, 52);
+
+  static double iosBottomBarHeight(BuildContext context) =>
+      _iosBarHeight(context, 56);
+
+  static double _iosBarHeight(BuildContext context, double base) {
+    final scale = MediaQuery.textScalerOf(context)
+        .scale(1)
+        .clamp(1.0, 2.2)
+        .toDouble();
+    return base + (scale - 1) * 20;
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final session = ref.watch(sessionProvider).value;
     final user = session?.user;
     if (_isIOS(context)) {
-      return _buildIos(context, userName: user?.displayName, avatar: user?.avatar);
+      return _buildIos(
+        context,
+        userName: user?.displayName,
+        avatar: user?.avatar,
+      );
     }
     final wide = MediaQuery.sizeOf(context).width >= AppBreakpoints.desktop;
     final horizontal = wide ? AppSpacing.lg : AppSpacing.md;
@@ -164,28 +195,94 @@ class AppFrame extends ConsumerWidget {
   }
 
   /// iOS 版外壳：顶部导航栏紧贴灵动岛下方，底部是原生样式的标签栏。
-  Widget _buildIos(
-    BuildContext context, {
-    String? userName,
-    String? avatar,
-  }) {
+  Widget _buildIos(BuildContext context, {String? userName, String? avatar}) {
+    return _IosFrameScaffold(
+      section: section,
+      title: title,
+      subtitle: subtitle,
+      userName: userName,
+      avatar: avatar,
+      actions: actions,
+      onSectionSelected: onSectionSelected,
+      child: child,
+    );
+  }
+}
+
+class _IosFrameScaffold extends StatefulWidget {
+  const _IosFrameScaffold({
+    required this.section,
+    required this.title,
+    required this.subtitle,
+    required this.userName,
+    required this.avatar,
+    required this.actions,
+    required this.onSectionSelected,
+    required this.child,
+  });
+
+  final AppSection section;
+  final String title;
+  final String? subtitle;
+  final String? userName;
+  final String? avatar;
+  final List<FrameAction> actions;
+  final ValueChanged<AppSection>? onSectionSelected;
+  final Widget child;
+
+  @override
+  State<_IosFrameScaffold> createState() => _IosFrameScaffoldState();
+}
+
+class _IosFrameScaffoldState extends State<_IosFrameScaffold> {
+  final ValueNotifier<double> _scrollProgress = ValueNotifier(0);
+
+  @override
+  void didUpdateWidget(covariant _IosFrameScaffold oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.section != widget.section) _scrollProgress.value = 0;
+  }
+
+  @override
+  void dispose() {
+    _scrollProgress.dispose();
+    super.dispose();
+  }
+
+  bool _onScroll(ScrollNotification notification) {
+    if (notification.metrics.axis != Axis.vertical) return false;
+    final next = (notification.metrics.pixels / 72).clamp(0.0, 1.0);
+    if ((_scrollProgress.value - next).abs() >= 0.008) {
+      _scrollProgress.value = next;
+    }
+    return false;
+  }
+
+  @override
+  Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: Colors.transparent,
       body: Stack(
         children: [
-          Positioned.fill(child: child),
+          Positioned.fill(
+            child: NotificationListener<ScrollNotification>(
+              onNotification: _onScroll,
+              child: widget.child,
+            ),
+          ),
           Positioned(
             top: 0,
             left: 0,
             right: 0,
             child: _IosTopBar(
-              section: section,
-              title: title,
-              subtitle: subtitle,
-              userName: userName,
-              avatar: avatar,
-              actions: actions,
-              onSectionSelected: onSectionSelected,
+              section: widget.section,
+              title: widget.title,
+              subtitle: widget.subtitle,
+              userName: widget.userName,
+              avatar: widget.avatar,
+              actions: widget.actions,
+              onSectionSelected: widget.onSectionSelected,
+              scrollProgress: _scrollProgress,
             ),
           ),
           Positioned(
@@ -193,8 +290,9 @@ class AppFrame extends ConsumerWidget {
             right: 0,
             bottom: 0,
             child: _IosTabBar(
-              section: section,
-              onSectionSelected: onSectionSelected,
+              section: widget.section,
+              onSectionSelected: widget.onSectionSelected,
+              scrollProgress: _scrollProgress,
             ),
           ),
         ],
@@ -213,6 +311,7 @@ class _IosTopBar extends StatelessWidget {
     required this.avatar,
     required this.actions,
     required this.onSectionSelected,
+    required this.scrollProgress,
   });
 
   final AppSection section;
@@ -222,6 +321,7 @@ class _IosTopBar extends StatelessWidget {
   final String? avatar;
   final List<FrameAction> actions;
   final ValueChanged<AppSection>? onSectionSelected;
+  final ValueListenable<double> scrollProgress;
 
   @override
   Widget build(BuildContext context) {
@@ -229,91 +329,119 @@ class _IosTopBar extends StatelessWidget {
     final textColor = dark ? Colors.white : Colors.black;
     final topPadding = MediaQuery.viewPaddingOf(context).top;
     final reducedMotion = MediaQuery.disableAnimationsOf(context);
-    return Stack(
-      children: [
-        // 无边界模糊：模糊层用渐变遮罩从顶部实到最底部完全透明，
-        // 所以看不到任何横线，内容滚上来时自然化开。
-        Positioned(
-          top: 0,
-          left: 0,
-          right: 0,
-          child: IgnorePointer(
-            child: SizedBox(
-              height: topPadding + 76,
-              child: ShaderMask(
-                blendMode: BlendMode.dstIn,
-                shaderCallback: (bounds) => const LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [Colors.white, Colors.white, Colors.transparent],
-                  stops: [0.0, 0.62, 1.0],
-                ).createShader(bounds),
-                child: reducedMotion
-                    ? const SizedBox.expand()
-                    : BackdropFilter(
-                        filter: ImageFilter.blur(sigmaX: 22, sigmaY: 22),
-                        child: const SizedBox.expand(),
-                      ),
-              ),
-            ),
-          ),
-        ),
-        SafeArea(
-          bottom: false,
-          minimum: const EdgeInsets.fromLTRB(16, 4, 16, 0),
-          child: SizedBox(
-            height: 52,
-            child: Row(
-              children: [
-                _IosCircleButton(
-                  userName: userName,
-                  avatar: avatar,
-                  onTap: () => onSectionSelected?.call(AppSection.settings),
-                ),
-                Expanded(
-                  child: _IosTitleButton(
-                    title: title,
-                    subtitle: subtitle,
-                    color: textColor,
-                    onTap: () => _showSectionSwitcher(context),
+    final barHeight = AppFrame._iosBarHeight(context, 52);
+    return ValueListenableBuilder<double>(
+      valueListenable: scrollProgress,
+      builder: (context, progress, _) {
+        // 固定模糊半径：每帧改 sigma 会让整条栏重新做一次高斯模糊，
+        // 在 iPhone 上就是持续掉帧和发热的来源。滚动只改叠层不透明度。
+        // sigma 直接决定模糊采样量，26 在整条栏上每帧都要重算，是滚动时
+        // 掉帧的大头。18 配上渐变遮罩，观感几乎一致，成本明显更低。
+        const sigma = 18.0;
+        return Stack(
+          children: [
+            // 无边界模糊：模糊层用渐变遮罩从顶部实到最底部完全透明，
+            // 所以看不到任何横线，内容滚上来时自然化开。
+            Positioned(
+              top: 0,
+              left: 0,
+              right: 0,
+              child: IgnorePointer(
+                child: SizedBox(
+                  height: topPadding + 76,
+                  child: ShaderMask(
+                    blendMode: BlendMode.dstIn,
+                    shaderCallback: (bounds) => const LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [Colors.white, Colors.white, Colors.transparent],
+                      stops: [0.0, 0.62, 1.0],
+                    ).createShader(bounds),
+                    child: reducedMotion
+                        ? _AcrylicFill(dark: dark, strength: progress)
+                        : BackdropFilter(
+                            filter: ImageFilter.blur(
+                              sigmaX: sigma,
+                              sigmaY: sigma,
+                            ),
+                            child: _AcrylicFill(dark: dark, strength: progress),
+                          ),
                   ),
                 ),
-                _IosActionPill(actions: actions, color: textColor),
-              ],
+              ),
             ),
-          ),
-        ),
-      ],
+            Positioned(
+              top: topPadding + barHeight - 2,
+              left: 24,
+              right: 24,
+              height: 1,
+              child: IgnorePointer(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      colors: [
+                        Colors.white.withValues(alpha: 0),
+                        Colors.white.withValues(alpha: 0.08 + progress * 0.22),
+                        Colors.white.withValues(alpha: 0),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            SafeArea(
+              bottom: false,
+              minimum: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+              child: SizedBox(
+                height: barHeight,
+                child: Row(
+                  children: [
+                    _IosCircleButton(userName: userName, avatar: avatar),
+                    Expanded(
+                      child: _IosTitleButton(title: title, color: textColor),
+                    ),
+                    _IosActionPill(actions: actions, color: textColor),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        );
+      },
     );
-  }
-
-  Future<void> _showSectionSwitcher(BuildContext context) async {
-    final picked = await showModalBottomSheet<AppSection>(
-      context: context,
-      useRootNavigator: true,
-      backgroundColor: Colors.transparent,
-      builder: (context) => _IosSectionSheet(current: section),
-    );
-    if (picked == null || picked == section) return;
-    onSectionSelected?.call(picked);
   }
 }
 
-/// 左侧圆形玻璃按钮，里面放头像。
-class _IosCircleButton extends StatelessWidget {
-  const _IosCircleButton({
-    required this.userName,
-    required this.avatar,
-    required this.onTap,
-  });
+/// 左侧圆形玻璃按钮，点头像在下方展开设置快捷导航。
+class _IosCircleButton extends StatefulWidget {
+  const _IosCircleButton({required this.userName, required this.avatar});
 
   final String? userName;
   final String? avatar;
-  final VoidCallback onTap;
+
+  @override
+  State<_IosCircleButton> createState() => _IosCircleButtonState();
+}
+
+class _IosCircleButtonState extends State<_IosCircleButton> {
+  final GlobalKey _anchorKey = GlobalKey();
+
+  void _openMenu() {
+    LifeHaptics.fire(LifeHaptic.impact);
+    final box = _anchorKey.currentContext?.findRenderObject() as RenderBox?;
+    if (box == null || !box.hasSize) return;
+    final overlay =
+        Overlay.of(context).context.findRenderObject() as RenderBox?;
+    final origin = overlay == null
+        ? box.localToGlobal(Offset.zero)
+        : box.localToGlobal(Offset.zero, ancestor: overlay);
+    showSettingsQuickMenu(context, origin & box.size);
+  }
 
   @override
   Widget build(BuildContext context) {
     return SizedBox(
+      key: _anchorKey,
       width: 52,
       height: 52,
       child: Material(
@@ -321,17 +449,18 @@ class _IosCircleButton extends StatelessWidget {
         shape: const CircleBorder(),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
-          onTap: onTap,
+          onTap: _openMenu,
+          onLongPress: _openMenu,
           child: LiquidGlass(
             borderRadius: BorderRadius.circular(26),
             strong: true,
             blur: 0.8,
             child: Center(
-              child: userName == null
+              child: widget.userName == null
                   ? const Icon(Icons.menu_rounded, size: 22)
                   : UserAvatar(
-                      name: userName!,
-                      avatar: avatar ?? '',
+                      name: widget.userName!,
+                      avatar: widget.avatar ?? '',
                       size: 32,
                     ),
             ),
@@ -342,53 +471,56 @@ class _IosCircleButton extends StatelessWidget {
   }
 }
 
-/// 中间标题 + 下拉箭头，点开栏目切换。
-class _IosTitleButton extends StatelessWidget {
-  const _IosTitleButton({
-    required this.title,
-    required this.subtitle,
-    required this.color,
-    required this.onTap,
-  });
+/// 顶部导航的磨砂亚克力底色：半透明乳白，顶部略实、底部渐淡。
+class _AcrylicFill extends StatelessWidget {
+  const _AcrylicFill({required this.dark, this.strength = 0});
 
-  final String title;
-  final String? subtitle;
-  final Color color;
-  final VoidCallback onTap;
+  final bool dark;
+  final double strength;
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: onTap,
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Flexible(
-                child: Text(
-                  title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 21,
-                    fontWeight: FontWeight.w600,
-                    color: color,
-                    letterSpacing: -0.5,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 4),
-              Icon(
-                Icons.keyboard_arrow_down_rounded,
-                size: 20,
-                color: color.withValues(alpha: 0.45),
-              ),
-            ],
-          ),
-        ],
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: dark
+              ? [
+                  Colors.white.withValues(alpha: 0.12 + strength * 0.08),
+                  Colors.white.withValues(alpha: 0.03),
+                ]
+              : [
+                  Colors.white.withValues(alpha: 0.74 + strength * 0.12),
+                  Colors.white.withValues(alpha: 0.34 + strength * 0.10),
+                ],
+        ),
+      ),
+    );
+  }
+}
+
+/// 中间标题只显示当前栏目，不再承担快捷导航。
+class _IosTitleButton extends StatelessWidget {
+  const _IosTitleButton({required this.title, required this.color});
+
+  final String title;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Text(
+        title,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        textAlign: TextAlign.center,
+        style: TextStyle(
+          fontSize: 21,
+          fontWeight: FontWeight.w600,
+          color: color,
+          letterSpacing: 0,
+        ),
       ),
     );
   }
@@ -418,8 +550,15 @@ class _IosActionPill extends StatelessWidget {
             for (final action in shown)
               IconButton(
                 tooltip: action.tooltip,
-                onPressed: action.onPressed,
-                icon: Icon(action.icon, size: 21, color: color),
+                onPressed: () {
+                  LifeHaptics.fire(LifeHaptic.impact);
+                  action.onPressed();
+                },
+                icon: Icon(
+                  action.iosIcon ?? action.icon,
+                  size: 21,
+                  color: color,
+                ),
                 visualDensity: VisualDensity.compact,
               ),
             const SizedBox(width: 4),
@@ -430,110 +569,74 @@ class _IosActionPill extends StatelessWidget {
   }
 }
 
-/// 栏目切换面板。
-class _IosSectionSheet extends StatelessWidget {
-  const _IosSectionSheet({required this.current});
-
-  final AppSection current;
-
-  @override
-  Widget build(BuildContext context) {
-    final dark = Theme.of(context).brightness == Brightness.dark;
-    final tint = dark ? const Color(0xFF0A84FF) : const Color(0xFF007AFF);
-    final text = dark ? Colors.white : Colors.black;
-    return SafeArea(
-      top: false,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-        child: LiquidGlass(
-          borderRadius: BorderRadius.circular(28),
-          strong: true,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              for (final item in AppSection.values)
-                InkWell(
-                  borderRadius: BorderRadius.circular(14),
-                  onTap: () => Navigator.of(context).pop(item),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 18,
-                      vertical: 14,
-                    ),
-                    child: Row(
-                      children: [
-                        Icon(item.icon, size: 20, color: text),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Text(
-                            item.label,
-                            style: TextStyle(
-                              fontSize: 16,
-                              color: text,
-                              fontWeight: item == current
-                                  ? FontWeight.w600
-                                  : FontWeight.w400,
-                            ),
-                          ),
-                        ),
-                        if (item == current)
-                          Icon(Icons.check_rounded, size: 19, color: tint),
-                      ],
-                    ),
-                  ),
-                ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 /// iOS 26 悬浮玻璃标签栏：胶囊形玻璃浮在内容之上。
 class _IosTabBar extends StatelessWidget {
-  const _IosTabBar({required this.section, this.onSectionSelected});
+  const _IosTabBar({
+    required this.section,
+    required this.scrollProgress,
+    this.onSectionSelected,
+  });
 
   final AppSection section;
+  final ValueListenable<double> scrollProgress;
   final ValueChanged<AppSection>? onSectionSelected;
 
   @override
   Widget build(BuildContext context) {
     final dark = Theme.of(context).brightness == Brightness.dark;
     final tint = dark ? const Color(0xFF0A84FF) : const Color(0xFF007AFF);
-    final inactive = dark
-        ? const Color(0xFF8E8E93)
-        : const Color(0xFF8E8E93);
-    return SafeArea(
-      top: false,
-      minimum: const EdgeInsets.fromLTRB(12, 0, 12, 6),
-      child: LiquidGlass(
-        borderRadius: BorderRadius.circular(30),
-        strong: true,
-        blur: 0.8,
-        child: SizedBox(
-          height: 56,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 4),
-            child: Row(
-              children: [
-                for (final item in AppSection.values)
-                  Expanded(
-                    child: _IosTabItem(
-                      item: item,
-                      selected: item == section,
-                      tint: tint,
-                      inactive: inactive,
-                      onTap: item == section
-                          ? null
-                          : () => onSectionSelected?.call(item),
-                    ),
-                  ),
+    final inactive = dark ? const Color(0xFF8E8E93) : const Color(0xFF8E8E93);
+    final barHeight = AppFrame._iosBarHeight(context, 56);
+    return ValueListenableBuilder<double>(
+      valueListenable: scrollProgress,
+      builder: (context, progress, _) {
+        return SafeArea(
+          top: false,
+          minimum: const EdgeInsets.fromLTRB(12, 0, 12, 6),
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(30),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.white.withValues(alpha: 0.04 + progress * 0.14),
+                  blurRadius: 12 + progress * 8,
+                  spreadRadius: -2,
+                ),
               ],
             ),
+            child: LiquidGlass(
+              borderRadius: BorderRadius.circular(30),
+              strong: true,
+              blur: 0.8,
+              child: SizedBox(
+                height: barHeight,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                  child: Row(
+                    children: [
+                      for (final item in AppSection.values)
+                        Expanded(
+                          child: _IosTabItem(
+                            item: item,
+                            selected: item == section,
+                            tint: tint,
+                            inactive: inactive,
+                            onTap: item == section
+                                ? null
+                                : () {
+                                    LifeHaptics.fire(LifeHaptic.impact);
+                                    onSectionSelected?.call(item);
+                                  },
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 }
@@ -566,7 +669,7 @@ class _IosTabItem extends StatelessWidget {
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(item.icon, size: 22, color: color),
+            Icon(item.iosIcon, size: 22, color: color),
             const SizedBox(height: 1),
             Text(
               item.label,
@@ -812,11 +915,16 @@ class _TopBarRow extends StatelessWidget {
           SizedBox.square(
             dimension: 39,
             child: personal
-                ? UserAvatar(
-                    name: frame.userName!,
-                    avatar: frame.avatar ?? '',
-                    size: 39,
-                    showStatus: false,
+                ? GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () => context.go(AppSection.settings.path),
+                    onLongPress: () => showSettingsQuickSheet(context),
+                    child: UserAvatar(
+                      name: frame.userName!,
+                      avatar: frame.avatar ?? '',
+                      size: 39,
+                      showStatus: false,
+                    ),
                   )
                 : SurfaceIcon(
                     icon: frame.section.icon,

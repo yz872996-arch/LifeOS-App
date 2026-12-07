@@ -2,10 +2,12 @@ import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter/foundation.dart';
 import 'package:lifeos_app/app/app_frame.dart';
 import 'package:lifeos_app/core/platform/windows_renderer_settings.dart';
 import 'package:lifeos_app/core/theme/app_theme.dart';
 import 'package:lifeos_app/core/ui/detail_scaffold.dart';
+import 'package:lifeos_app/core/ui/user_avatar.dart';
 import 'package:lifeos_app/core/ui/adaptive_date_picker.dart';
 import 'package:lifeos_app/core/ui/format.dart';
 import 'package:lifeos_app/features/auth/application/session.dart';
@@ -230,20 +232,20 @@ void main() {
       expect(find.text('查看全部数据'), findsNothing);
       // 日期栏只保留在总览页。
       expect(find.text(fmtDayHeader(_today)), findsNothing);
-      // 今日能量卡：消耗圆环 + 消耗 / 摄入 / 饮水三行进度。
-      expect(find.text('今日能量'), findsOneWidget);
-      expect(find.text('总消耗'), findsOneWidget);
+      // Today 卡：消耗圆环 + 消耗 / 摄入 / 饮水三行进度。
+      expect(find.text('Today'), findsOneWidget);
+      expect(find.text('活动目标'), findsOneWidget);
       expect(find.text('摄入'), findsOneWidget);
       expect(find.text('饮水'), findsOneWidget);
-      // 概览只保留 5 项核心指标。
+      // 概览只保留心率 / 压力 / 睡眠三张卡，步数收进 Today 卡。
       expect(
         find.descendant(of: find.byType(MetricGrid), matching: find.text('步数')),
-        findsOneWidget,
+        findsNothing,
       );
       expect(find.text('心率'), findsOneWidget);
       expect(find.text('压力'), findsOneWidget);
       expect(find.text('睡眠'), findsOneWidget);
-      expect(find.text('静息心率'), findsOneWidget);
+      expect(find.text('静息心率'), findsNothing);
       // 已从概览移除的卡片：今日状态、记账、饮食摄入、体重。
       expect(find.text('今日状态'), findsNothing);
       expect(find.text('暂无佩戴设备数据'), findsNothing);
@@ -255,11 +257,12 @@ void main() {
 
     testWidgets('设置页 ${size.width.toInt()}px 无溢出', (tester) async {
       await pumpAt(tester, const SettingsScreen(), size);
-      expect(find.text('账号与家庭'), findsOneWidget);
-      expect(find.text('外观与动态背景'), findsOneWidget);
       expect(find.text('主题与显示'), findsOneWidget);
+      expect(find.text('动态背景'), findsOneWidget);
       expect(find.text('个人目标'), findsOneWidget);
+      expect(find.text('数据来源'), findsOneWidget);
       expect(find.text('AI 与隐私'), findsOneWidget);
+      expect(find.text('同步与更新'), findsOneWidget);
       expect(find.textContaining('LifeOS 9.9.9 (42)'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
@@ -278,7 +281,7 @@ void main() {
       expect(find.text('总览'), findsWidgets);
       expect(find.text('概览'), findsOneWidget);
       expect(find.text(fmtDayHeader(_today)), findsOneWidget);
-      expect(find.text('今日能量'), findsNothing);
+      expect(find.text('Today'), findsNothing);
       expect(find.text('饮食'), findsOneWidget);
       expect(find.text('账本'), findsNothing);
       expect(tester.takeException(), isNull);
@@ -387,18 +390,58 @@ void main() {
       const Size(390, 844),
     );
 
-    await tester.longPress(
-      find.descendant(of: find.byType(MetricGrid), matching: find.text('步数')),
-    );
+    await tester.longPress(find.text('心率').first);
     await tester.pumpAndSettle();
 
     // 长按只改这一张卡；整天编辑从弹层底部进入。
-    expect(find.text('修改「步数」'), findsOneWidget);
+    expect(find.text('修改「心率」'), findsOneWidget);
     expect(find.byType(DetailScaffold), findsNothing);
 
     await tester.tap(find.text('修改一整天的数据'));
     await tester.pumpAndSettle();
     expect(find.text('修正这一天的数据'), findsOneWidget);
+  });
+
+  testWidgets('双击 Today 卡打开能量明细', (tester) async {
+    await pumpAt(
+      tester,
+      _shell(
+        const OverviewScreen(),
+        section: AppSection.overview,
+        title: '概览',
+        subtitle: '家庭健康与日常记录',
+      ),
+      const Size(390, 844),
+    );
+
+    await tester.tap(find.text('Today'));
+    await tester.pump(const Duration(milliseconds: 60));
+    await tester.tap(find.text('Today'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Today 明细'), findsOneWidget);
+    expect(find.byType(DetailScaffold), findsNothing);
+  });
+
+  testWidgets('点头像弹出设置快捷下拉菜单', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    await pumpAt(
+      tester,
+      _shell(
+        const OverviewScreen(),
+        section: AppSection.overview,
+        title: '概览',
+        subtitle: '家庭健康与日常记录',
+      ),
+      const Size(390, 844),
+    );
+
+    await tester.tap(find.byType(UserAvatar).first);
+    await tester.pumpAndSettle();
+
+    expect(find.text('账号与家庭'), findsOneWidget);
+    expect(find.text('AI 与隐私'), findsOneWidget);
   });
 
   testWidgets('指标详情推到根 Navigator，避免双层导航栏', (tester) async {

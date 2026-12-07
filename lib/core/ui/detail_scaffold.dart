@@ -1,7 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../theme/app_theme.dart';
+import 'life_icons.dart';
 import 'liquid_glass.dart';
+import 'motion.dart';
 
 class DetailScaffold extends StatelessWidget {
   const DetailScaffold({
@@ -23,7 +25,8 @@ class DetailScaffold extends StatelessWidget {
     final wide = MediaQuery.sizeOf(context).width >= AppBreakpoints.desktop;
     final horizontal = wide ? AppSpacing.lg : AppSpacing.md;
     return Scaffold(
-      backgroundColor: Colors.transparent,
+      // 不透明底色：转场时不会透出上一页，也不会在返回过程中露出深色底。
+      backgroundColor: t.pageBg,
       body: Stack(
         children: [
           // 详情页必须自带不透明底色：路由转场时如果透出上一页，
@@ -48,10 +51,15 @@ class DetailScaffold extends StatelessWidget {
                             Tooltip(
                               message: '返回',
                               child: IconButton(
-                                onPressed: () =>
-                                    Navigator.of(context).maybePop(),
-                                icon: const Icon(
-                                  Icons.arrow_back_rounded,
+                                onPressed: () {
+                                  LifeHaptics.fire(LifeHaptic.impact);
+                                  Navigator.of(context).maybePop();
+                                },
+                                icon: Icon(
+                                  Theme.of(context).platform ==
+                                          TargetPlatform.iOS
+                                      ? LifeIcons.back
+                                      : Icons.arrow_back_rounded,
                                   size: 20,
                                 ),
                               ),

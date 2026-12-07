@@ -14,11 +14,23 @@ enum ApiFailureKind {
 
 /// 网络层错误统一映射成可展示的中文文案，界面不直接处理 DioException。
 class ApiFailure implements Exception {
-  const ApiFailure(this.kind, this.message, {this.statusCode});
+  const ApiFailure(
+    this.kind,
+    this.message, {
+    this.statusCode,
+    this.authToken,
+    this.sessionEpoch,
+    this.sessionTokenHash,
+  });
 
   final ApiFailureKind kind;
   final String message;
   final int? statusCode;
+
+  /// 发起这次请求时实际使用的令牌，用于丢弃旧会话迟到的 401。
+  final String? authToken;
+  final int? sessionEpoch;
+  final String? sessionTokenHash;
 
   bool get isUnauthorized => kind == ApiFailureKind.unauthorized;
 
@@ -26,7 +38,12 @@ class ApiFailure implements Exception {
   bool get isUnreachable =>
       kind == ApiFailureKind.network || kind == ApiFailureKind.timeout;
 
-  factory ApiFailure.fromDio(DioException error) {
+  factory ApiFailure.fromDio(
+    DioException error, {
+    String? authToken,
+    int? sessionEpoch,
+    String? sessionTokenHash,
+  }) {
     switch (error.type) {
       case DioExceptionType.connectionTimeout:
       case DioExceptionType.sendTimeout:
@@ -40,20 +57,35 @@ class ApiFailure implements Exception {
       case DioExceptionType.cancel:
         return const ApiFailure(ApiFailureKind.unknown, '请求已取消');
       case DioExceptionType.badResponse:
-        return _fromStatus(error.response?.statusCode, error.response?.data);
+        return _fromStatus(
+          error.response?.statusCode,
+          error.response?.data,
+          authToken: authToken,
+          sessionEpoch: sessionEpoch,
+          sessionTokenHash: sessionTokenHash,
+        );
       case DioExceptionType.unknown:
         return const ApiFailure(ApiFailureKind.network, '网络异常，请稍后再试');
     }
   }
 
-  static ApiFailure _fromStatus(int? status, dynamic data) {
+  static ApiFailure _fromStatus(
+    int? status,
+    dynamic data, {
+    String? authToken,
+    int? sessionEpoch,
+    String? sessionTokenHash,
+  }) {
     final detail = _detailText(data);
     switch (status) {
       case 401:
         return ApiFailure(
           ApiFailureKind.unauthorized,
-          detail ?? '登录已失效，请重新配对',
+          detail ?? '登录已失效，请重新登录',
           statusCode: status,
+          authToken: authToken,
+          sessionEpoch: sessionEpoch,
+          sessionTokenHash: sessionTokenHash,
         );
       case 403:
         return ApiFailure(

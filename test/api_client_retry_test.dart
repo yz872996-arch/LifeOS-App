@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lifeos_app/core/api/api_client.dart';
 import 'package:lifeos_app/core/api/api_failure.dart';
+import 'package:lifeos_app/core/auth/token_store.dart';
 
 void main() {
   test('GET 连接被打断时会自动补一次', () async {
@@ -97,5 +98,39 @@ void main() {
       ),
     );
     expect(hits, 1);
+  });
+
+  test('401 会带上失败请求实际使用的令牌', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    server.listen((request) async {
+      request.response.statusCode = 401;
+      await request.response.close();
+    });
+    addTearDown(() => server.close(force: true));
+
+    final store = TokenStore(MemorySecureKeyValueStore());
+    await store.init();
+    await store.saveSession(
+      token: 'old-token',
+      serverUrl: 'http://127.0.0.1:${server.port}',
+      label: 'test',
+      platform: 'ios',
+      userJson: '{"id":"user-a"}',
+    );
+    final client = ApiClient(
+      baseUrl: 'http://127.0.0.1:${server.port}',
+      tokenStore: store,
+    );
+    addTearDown(client.close);
+
+    try {
+      await client.getJson('/probe');
+      fail('expected an unauthorized failure');
+    } on ApiFailure catch (failure) {
+      expect(failure.isUnauthorized, isTrue);
+      expect(failure.authToken, 'old-token');
+      expect(failure.sessionEpoch, store.sessionEpoch);
+      expect(failure.sessionTokenHash, store.tokenHash);
+    }
   });
 }

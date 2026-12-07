@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter/foundation.dart';
 
 import '../../../core/api/api_failure.dart';
+import '../../../core/auth/session_lease.dart';
 import '../../../core/auth/token_store.dart';
 import '../../../core/cache/scoped_memory_cache.dart';
 import '../../../core/ui/format.dart';
@@ -113,8 +114,8 @@ class UserGoals {
 class DashboardRepository {
   DashboardRepository(this._ref) {
     // 换账号时不等下一次请求，立刻把上一个账号的内存快照丢掉。
-    _ref.listen<String>(accountScopeProvider, (previous, next) {
-      if (previous != next) _bindScope(next);
+    _ref.listen<SessionLease>(sessionLeaseProvider, (previous, next) {
+      if (previous == null || !previous.sameSession(next)) _bindLease(next);
     });
   }
 
@@ -125,17 +126,17 @@ class DashboardRepository {
       ScopedMemoryCache(maxEntries: 8);
   final Map<String, Future<List<Overview>>> _rangeInflight = {};
   Future<void> _cacheWrites = Future<void>.value();
-  String? _scope;
+  SessionLease? _lease;
 
-  String _scopeNow() {
-    final scope = _ref.read(accountScopeProvider);
-    _bindScope(scope);
-    return scope;
+  SessionLease _leaseNow() {
+    final lease = _ref.read(sessionLeaseProvider);
+    _bindLease(lease);
+    return lease;
   }
 
-  void _bindScope(String scope) {
-    if (_scope == scope) return;
-    _scope = scope;
+  void _bindLease(SessionLease lease) {
+    if (_lease != null && _lease!.sameSession(lease)) return;
+    _lease = lease;
     _cache.clear();
     _rangeCache.clear();
     _rangeInflight.clear();
@@ -143,7 +144,9 @@ class DashboardRepository {
 
   /// 首帧优先取内存或磁盘快照；网络刷新由 OverviewController 在后台触发。
   Overview? cachedOverviewNow({DateTime? day}) {
-    final scope = _scopeNow();
+    final lease = _leaseNow();
+    if (!lease.hasResolvedIdentity) return null;
+    final scope = lease.scope;
     final requested = day == null ? 'today' : fmtIsoDay(day);
     final cacheKey = '$scope|$requested';
     final memory = _cache[cacheKey];
@@ -160,12 +163,14 @@ class DashboardRepository {
   Future<Overview?> cachedOverview({DateTime? day}) async {
     final immediate = cachedOverviewNow(day: day);
     if (immediate != null) return immediate;
-    final scope = _scopeNow();
+    final lease = _leaseNow();
+    if (!lease.hasResolvedIdentity) return null;
+    final scope = lease.scope;
     final requested = day == null ? 'today' : fmtIsoDay(day);
     final disk = await _ref
         .read(overviewCacheProvider)
         .read(scope: scope, day: day);
-    if (disk != null) {
+    if (disk != null && lease.sameSession(_ref.read(sessionLeaseProvider))) {
       _cache['$scope|$requested'] = _OverviewCacheEntry(disk, DateTime.now());
     }
     return disk;
@@ -173,14 +178,16 @@ class DashboardRepository {
 
   /// 磁盘快照的写入时刻：离线横幅靠它说清"这是几点的数据"。
   DateTime? cachedOverviewFetchedAtNow({DateTime? day}) {
-    final scope = _scopeNow();
+    final lease = _leaseNow();
+    if (!lease.hasResolvedIdentity) return null;
     return _ref
         .read(overviewCacheProvider)
-        .readFetchedAtNow(scope: scope, day: day);
+        .readFetchedAtNow(scope: lease.scope, day: day);
   }
 
   Future<Overview> overview({DateTime? day, bool fresh = false}) async {
-    final scope = _scopeNow();
+    final lease = _leaseNow();
+    final scope = lease.scope;
     final requested = day == null ? 'today' : fmtIsoDay(day);
     final cacheKey = '$scope|$requested';
     final cached = _cache[cacheKey];
@@ -199,17 +206,20 @@ class DashboardRepository {
     try {
       final value = Overview.fromJson(json);
       // 换号后晚到的响应不写回内存，避免旧账号数据重新滞留。
-      if (_scope == scope) {
+      final currentLease = _ref.read(sessionLeaseProvider);
+      if (lease.sameSession(currentLease)) {
         _cache[cacheKey] = _OverviewCacheEntry(value, DateTime.now());
+        // 用户 ID 还没解析出来时不写磁盘，等 /auth/me 确认真实身份。
+        if (lease.hasResolvedIdentity) {
+          _scheduleCacheWrite(
+            cacheKey: cacheKey,
+            lease: lease,
+            day: day,
+            payload: json,
+            value: value,
+          );
+        }
       }
-      // 磁盘快照只服务下一次冷启动；不要让它挡住这次已经拿到的数据上屏。
-      _scheduleCacheWrite(
-        cacheKey: cacheKey,
-        scope: scope,
-        day: day,
-        payload: json,
-        value: value,
-      );
       return value;
     } on Object {
       throw const ApiFailure(ApiFailureKind.badResponse, '数据格式不完整，请确认服务器版本');
@@ -219,7 +229,7 @@ class DashboardRepository {
   /// 写入串行化；旧请求晚到时不能覆盖已经展示的新快照。
   void _scheduleCacheWrite({
     required String cacheKey,
-    required String scope,
+    required SessionLease lease,
     required DateTime? day,
     required Map<String, dynamic> payload,
     required Overview value,
@@ -228,7 +238,8 @@ class DashboardRepository {
     _cacheWrites = _cacheWrites
         .then((_) async {
           if (!identical(_cache[cacheKey]?.value, value)) return;
-          await cache.write(scope: scope, day: day, payload: payload);
+          if (!lease.sameSession(_ref.read(sessionLeaseProvider))) return;
+          await cache.write(scope: lease.scope, day: day, payload: payload);
         })
         .catchError((Object _) {});
   }
@@ -236,10 +247,11 @@ class DashboardRepository {
   /// 近 N 天趋势。首页和详情页会请求同一段范围，
   /// 这里做短时缓存 + 并发合并，避免同一次点击重复打后端。
   Future<List<Overview>> overviewRange({required DateTime end, int days = 7}) {
-    final scope = _scopeNow();
+    final lease = _leaseNow();
+    final scope = lease.scope;
     final safeDays = days.clamp(1, 31);
     final key = '$scope|${fmtIsoDay(end)}|$safeDays';
-    final cached = _rangeCache[key];
+    final cached = lease.hasResolvedIdentity ? _rangeCache[key] : null;
     if (cached != null &&
         DateTime.now().difference(cached.loadedAt) <
             const Duration(seconds: 30)) {
@@ -249,7 +261,8 @@ class DashboardRepository {
     if (pending != null) return pending;
     final future = _fetchOverviewRange(end: end, days: safeDays)
         .then((values) {
-          if (_scope == scope) {
+          if (lease.hasResolvedIdentity &&
+              lease.sameSession(_ref.read(sessionLeaseProvider))) {
             _rangeCache[key] = _RangeCacheEntry(values, DateTime.now());
           }
           return values;

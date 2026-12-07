@@ -1,9 +1,10 @@
-import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoPage;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/ui/motion.dart';
+import '../core/ui/life_icons.dart';
+import '../core/ui/life_detail_route.dart';
 import '../features/appearance/presentation/appearance_screen.dart';
 import '../features/auth/application/session.dart';
 import '../features/auth/presentation/auth_screen.dart';
@@ -12,8 +13,10 @@ import '../features/discover/presentation/discover_screen.dart';
 import '../features/ledger/presentation/ledger_screen.dart';
 import '../features/onboarding/application/welcome_controller.dart';
 import '../features/onboarding/presentation/welcome_screen.dart';
+import '../features/reports/presentation/health_report_screen.dart';
 import '../features/settings/presentation/settings_screen.dart';
 import '../features/settings/presentation/settings_detail_screens.dart';
+import '../features/settings/presentation/system_integration_screen.dart';
 import '../features/settings/presentation/user_settings_screen.dart';
 import '../features/sources/presentation/sources_screen.dart';
 import '../features/updates/presentation/updates_screen.dart';
@@ -144,6 +147,18 @@ final routerProvider = Provider<GoRouter>((ref) {
         pageBuilder: (context, state) =>
             _settingsPage(context, state, const PrivacySettingsScreen()),
       ),
+      GoRoute(
+        path: '/settings/system',
+        parentNavigatorKey: _rootNavigatorKey,
+        pageBuilder: (context, state) =>
+            _settingsPage(context, state, const SystemIntegrationScreen()),
+      ),
+      GoRoute(
+        path: '/settings/report',
+        parentNavigatorKey: _rootNavigatorKey,
+        pageBuilder: (context, state) =>
+            _settingsPage(context, state, const HealthReportScreen()),
+      ),
     ],
   );
 
@@ -159,10 +174,11 @@ Page<void> _settingsPage(
   GoRouterState state,
   Widget child,
 ) {
-  if (Theme.of(context).platform == TargetPlatform.iOS) {
-    return CupertinoPage<void>(key: state.pageKey, child: child);
-  }
-  return MaterialPage<void>(key: state.pageKey, child: child);
+  return LifeDetailPage<void>(
+    key: state.pageKey,
+    debugLabel: state.matchedLocation,
+    builder: (_) => child,
+  );
 }
 
 class _MainShell extends ConsumerWidget {
@@ -178,11 +194,13 @@ class _MainShell extends ConsumerWidget {
         FrameAction(
           tooltip: '编辑数据',
           icon: Icons.edit_note_rounded,
+          iosIcon: LifeIcons.edit,
           onPressed: () => openDayEditorForSelectedDay(context, ref),
         ),
         FrameAction(
           tooltip: '刷新',
           icon: Icons.refresh_rounded,
+          iosIcon: LifeIcons.refresh,
           onPressed: () => refreshOverviewWithFeedback(context, ref),
         ),
       ],
@@ -190,6 +208,7 @@ class _MainShell extends ConsumerWidget {
         FrameAction(
           tooltip: '刷新',
           icon: Icons.refresh_rounded,
+          iosIcon: LifeIcons.refresh,
           onPressed: () => refreshOverviewWithFeedback(context, ref),
         ),
       ],

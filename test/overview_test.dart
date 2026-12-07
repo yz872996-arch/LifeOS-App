@@ -1,6 +1,9 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lifeos_app/core/platform/phone_health.dart';
+import 'package:lifeos_app/features/dashboard/application/overview_controller.dart';
 import 'package:lifeos_app/features/dashboard/application/day_override.dart';
 import 'package:lifeos_app/features/dashboard/domain/overview.dart';
+import 'package:lifeos_app/features/sources/application/phone_health_controller.dart';
 
 void main() {
   test('手动修正能覆盖摄入、运动、睡眠和饮水', () {
@@ -158,6 +161,45 @@ void main() {
     expect(overview.money.spentMonth, 830);
     expect(overview.metrics.single.unit, 'kg');
     expect(overview.isEmpty, isFalse);
+  });
+
+  test('本机最新心率只覆盖今天，并保留采样时间和来源', () {
+    final today = DateTime.now();
+    final at = today.subtract(const Duration(minutes: 3));
+    final overview = Overview.fromJson({
+      'date':
+          '${today.year.toString().padLeft(4, '0')}-'
+          '${today.month.toString().padLeft(2, '0')}-'
+          '${today.day.toString().padLeft(2, '0')}',
+      'is_today': true,
+      'vitals': {
+        'hr': {
+          'value': 70,
+          'at': at.subtract(const Duration(minutes: 5)).toIso8601String(),
+        },
+      },
+    });
+    final phone = PhoneHealthState(
+      status: PhoneHealthStatus.unsupported(),
+      latestHr: 102,
+      latestHrAt: at,
+      latestHrSource: 'Apple Watch',
+      latestHrDay: DateTime(today.year, today.month, today.day),
+    );
+
+    final merged = applyLatestPhoneHeartRate(overview, phone);
+    expect(merged.vitals.hr?.value, 102);
+    expect(merged.vitals.hr?.at, at);
+    expect(merged.vitals.hr?.source, 'Apple Watch');
+
+    final history = Overview.fromJson({
+      'date': '2026-12-01',
+      'is_today': false,
+      'vitals': {
+        'hr': {'value': 70},
+      },
+    });
+    expect(applyLatestPhoneHeartRate(history, phone).vitals.hr?.value, 70);
   });
 
   test('overview 能容忍空值和缺字段', () {

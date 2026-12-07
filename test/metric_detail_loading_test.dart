@@ -156,7 +156,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('iOS 详情同时保留卡片飞行和右滑返回', (tester) async {
+  testWidgets('iOS 详情走原生转场并保留右滑返回', (tester) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);
     tester.view.physicalSize = const Size(390, 844);
@@ -195,19 +195,9 @@ void main() {
     await tester.tap(find.text('打开详情'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 120));
-    final flight = find.byKey(const ValueKey('metric-flight-card'));
-    expect(flight, findsOneWidget);
-    expect(
-      find.descendant(of: flight, matching: find.byType(Material)),
-      findsWidgets,
-    );
-    final flightLabel = find.descendant(of: flight, matching: find.text('步数'));
-    final effectiveStyle = DefaultTextStyle.of(tester.element(flightLabel))
-        .style;
-    expect(effectiveStyle.color, isNot(const Color(0xD0FF0000)));
-    expect(effectiveStyle.fontSize, isNot(48));
-    final label = tester.widget<Text>(flightLabel);
-    expect(label.style?.color, AppTheme.light().textTheme.bodyMedium?.color);
+    // iOS 只用系统原生 push。共享元素浮层在侧滑返回时会露出垫底色，
+    // 并且每帧重建一次卡片，正是之前「背景卡在半页」的来源。
+    expect(find.byKey(const ValueKey('metric-flight-card')), findsNothing);
 
     await tester.pump(const Duration(milliseconds: 520));
     final detail = find.byType(MetricDetailScreen);
@@ -215,6 +205,7 @@ void main() {
     final route = ModalRoute.of(tester.element(detail))!;
     expect(route is PageRoute<void>, isTrue);
     expect((route as PageRoute<void>).popGestureEnabled, isTrue);
+    expect(find.byKey(const ValueKey('metric-flight-card')), findsNothing);
     expect(tester.takeException(), isNull);
   });
 }

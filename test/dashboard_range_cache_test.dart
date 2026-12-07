@@ -4,8 +4,24 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lifeos_app/core/api/api_client.dart';
 import 'package:lifeos_app/core/api/api_failure.dart';
+import 'package:lifeos_app/core/auth/session_lease.dart';
+import 'package:lifeos_app/core/auth/token_store.dart';
 import 'package:lifeos_app/features/auth/data/auth_repository.dart';
 import 'package:lifeos_app/features/dashboard/data/dashboard_repository.dart';
+
+const _accountLease = SessionLease(
+  epoch: 1,
+  scope: 'http://server|user-a',
+  serverUrl: 'http://server',
+  signedIn: true,
+  userId: 'user-a',
+  tokenHash: '0123456789abcdef',
+);
+
+class _AccountLeaseController extends SessionLeaseController {
+  @override
+  SessionLease build() => _accountLease;
+}
 
 class _RangeApi extends ApiClient {
   _RangeApi(this.respond) : super(baseUrl: 'http://10.0.0.2:8000');
@@ -67,7 +83,10 @@ void main() {
       return _rangePayload(DateTime(2026, 12, 3), 7);
     });
     final container = ProviderContainer(
-      overrides: [apiClientProvider.overrideWithValue(api)],
+      overrides: [
+        sessionLeaseProvider.overrideWith(_AccountLeaseController.new),
+        apiClientProvider.overrideWithValue(api),
+      ],
     );
     addTearDown(container.dispose);
     final repo = container.read(dashboardRepositoryProvider);
@@ -85,7 +104,10 @@ void main() {
   test('30 秒内再次请求同一段趋势直接复用缓存', () async {
     final api = _RangeApi((_) async => _rangePayload(DateTime(2026, 12, 3), 7));
     final container = ProviderContainer(
-      overrides: [apiClientProvider.overrideWithValue(api)],
+      overrides: [
+        sessionLeaseProvider.overrideWith(_AccountLeaseController.new),
+        apiClientProvider.overrideWithValue(api),
+      ],
     );
     addTearDown(container.dispose);
     final repo = container.read(dashboardRepositoryProvider);
@@ -99,7 +121,10 @@ void main() {
   test('批量返回天数不完整时退回逐日拉取', () async {
     final api = _RangeApi((_) async => _rangePayload(DateTime(2026, 12, 3), 3));
     final container = ProviderContainer(
-      overrides: [apiClientProvider.overrideWithValue(api)],
+      overrides: [
+        sessionLeaseProvider.overrideWith(_AccountLeaseController.new),
+        apiClientProvider.overrideWithValue(api),
+      ],
     );
     addTearDown(container.dispose);
     final repo = container.read(dashboardRepositoryProvider);
@@ -120,7 +145,10 @@ void main() {
       ),
     );
     final container = ProviderContainer(
-      overrides: [apiClientProvider.overrideWithValue(api)],
+      overrides: [
+        sessionLeaseProvider.overrideWith(_AccountLeaseController.new),
+        apiClientProvider.overrideWithValue(api),
+      ],
     );
     addTearDown(container.dispose);
     final repo = container.read(dashboardRepositoryProvider);

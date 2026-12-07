@@ -46,7 +46,7 @@ void main() {
   });
 
   test('ApiFailure 保留后端 detail', () {
-    final request = RequestOptions(path: '/api/v1/auth/pair');
+    final request = RequestOptions(path: '/api/v1/overview');
     final failure = ApiFailure.fromDio(
       DioException(
         requestOptions: request,
@@ -54,12 +54,12 @@ void main() {
         response: Response(
           requestOptions: request,
           statusCode: 400,
-          data: {'detail': '配对码无效或已过期，请在管理端重新生成'},
+          data: {'detail': '请求内容不正确，请检查后重试'},
         ),
       ),
     );
     expect(failure.kind, ApiFailureKind.badResponse);
-    expect(failure.message, '配对码无效或已过期，请在管理端重新生成');
+    expect(failure.message, '请求内容不正确，请检查后重试');
   });
 
   test('401 映射为未授权', () {
@@ -72,7 +72,7 @@ void main() {
       ),
     );
     expect(failure.isUnauthorized, isTrue);
-    expect(failure.message, '登录已失效，请重新配对');
+    expect(failure.message, '登录已失效，请重新登录');
   });
 
   test('校验错误和服务器内部错误不直接展示 detail', () {

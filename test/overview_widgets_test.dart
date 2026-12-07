@@ -1,6 +1,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
+import 'package:lifeos_app/core/auth/session_lease.dart';
+import 'package:lifeos_app/core/auth/token_store.dart';
 import 'package:lifeos_app/core/theme/app_theme.dart';
 import 'package:lifeos_app/core/ui/motion.dart';
 import 'package:lifeos_app/features/dashboard/data/dashboard_repository.dart';
@@ -60,8 +62,25 @@ Widget _material(Widget child) {
   );
 }
 
+const _accountLease = SessionLease(
+  epoch: 1,
+  scope: 'http://server|user-a',
+  serverUrl: 'http://server',
+  signedIn: true,
+  userId: 'user-a',
+  tokenHash: '0123456789abcdef',
+);
+
+class _AccountLeaseController extends SessionLeaseController {
+  @override
+  SessionLease build() => _accountLease;
+}
+
 Widget _host(Widget child) => ProviderScope(
-  overrides: [budgetInsightProvider.overrideWith((ref, day) async => null)],
+  overrides: [
+    sessionLeaseProvider.overrideWith(_AccountLeaseController.new),
+    budgetInsightProvider.overrideWith((ref, day) async => null),
+  ],
   child: _material(child),
 );
 
@@ -97,11 +116,11 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('摄入高于今天的活动消耗，晚餐清淡些。'), findsOneWidget);
-    expect(find.text('1,460 > 1,300'), findsOneWidget);
+    expect(find.textContaining('仍有 1,340 千卡缺口'), findsOneWidget);
+    expect(find.text('1,460 > 1,300'), findsNothing);
     expect(find.text('基础代谢'), findsOneWidget);
     expect(find.text('锻炼'), findsOneWidget);
-    expect(find.text('总消耗'), findsOneWidget);
+    expect(find.text('活动目标'), findsOneWidget);
     expect(find.text('旧版长建议不应再显示'), findsNothing);
     expect(tester.takeException(), isNull);
   });
@@ -232,10 +251,11 @@ void main() {
     await tester.pump();
 
     expect(find.text('68'), findsOneWidget);
-    expect(find.text('54'), findsOneWidget);
+    // 概览不再显示静息心率卡，最近样本只用心率卡标注数据日。
+    expect(find.text('54'), findsNothing);
     expect(
       find.text('${sampleDay.month}-${two(sampleDay.day)} 的数据'),
-      findsNWidgets(2),
+      findsOneWidget,
     );
     expect(find.text('今日与近期都没有心率'), findsNothing);
   });
@@ -264,7 +284,7 @@ void main() {
     expect(find.text('状态不错'), findsOneWidget);
 
     final prefs = await SharedPreferences.getInstance();
-    final key = 'lifeos.day_status.${Uri.encodeComponent('local|anonymous')}';
+    final key = 'lifeos.day_status.${Uri.encodeComponent(_accountLease.scope)}';
     expect(prefs.getString(key), contains('状态不错'));
   });
 

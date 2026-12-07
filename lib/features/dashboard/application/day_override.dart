@@ -4,7 +4,9 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../../core/auth/session_lease.dart';
 import '../../../core/auth/token_store.dart';
+import '../../../core/storage/scoped_preference_store.dart';
 import '../../../core/ui/format.dart';
 import '../domain/overview.dart';
 
@@ -328,7 +330,7 @@ final dayOverrideProvider =
 
 class DayOverrideController extends Notifier<Map<String, DayOverride>> {
   static const _keyPrefix = 'dashboard.day_overrides.v2';
-  String _scope = 'local|anonymous';
+  SessionLease _lease = const SessionLease.anonymous();
   int _loadGeneration = 0;
   int _persistGeneration = 0;
 
@@ -338,8 +340,9 @@ class DayOverrideController extends Notifier<Map<String, DayOverride>> {
 
   @override
   Map<String, DayOverride> build() {
-    _scope = ref.watch(accountScopeProvider);
-    _ready = _load(_scope);
+    final lease = ref.watch(sessionLeaseProvider);
+    _lease = lease;
+    _ready = lease.hasResolvedIdentity ? _load(lease) : Future<void>.value();
     return const {};
   }
 
@@ -347,14 +350,20 @@ class DayOverrideController extends Notifier<Map<String, DayOverride>> {
   static String storageKey(String scope) =>
       '$_keyPrefix.${Uri.encodeComponent(scope)}';
 
-  String _keyFor(String scope) => storageKey(scope);
+  bool _isLeaseCurrent(SessionLease lease) {
+    return ref.mounted && lease.sameSession(ref.read(sessionLeaseProvider));
+  }
 
-  Future<void> _load(String scope) async {
+  Future<void> _load(SessionLease lease) async {
     final generation = ++_loadGeneration;
     try {
       final prefs = await SharedPreferences.getInstance();
-      final raw = prefs.getString(_keyFor(scope));
-      if (generation != _loadGeneration || scope != _scope) return;
+      final raw = ScopedPreferenceStore(prefs).readString(_keyPrefix, lease);
+      if (generation != _loadGeneration ||
+          lease != _lease ||
+          !_isLeaseCurrent(lease)) {
+        return;
+      }
       if (raw == null || raw.isEmpty) return;
       final decoded = jsonDecode(raw);
       if (decoded is! Map) return;
@@ -366,7 +375,11 @@ class DayOverrideController extends Notifier<Map<String, DayOverride>> {
           );
         }
       });
-      if (generation != _loadGeneration || scope != _scope) return;
+      if (generation != _loadGeneration ||
+          lease != _lease ||
+          !_isLeaseCurrent(lease)) {
+        return;
+      }
       state = result;
     } catch (_) {
       // 本地缓存损坏时按空处理，不影响主数据。
@@ -376,8 +389,10 @@ class DayOverrideController extends Notifier<Map<String, DayOverride>> {
   DayOverride? of(DateTime day) => state[fmtIsoDay(day)];
 
   Future<void> save(DateTime day, DayOverride override) async {
+    final lease = _lease;
+    if (!lease.hasResolvedIdentity) return;
     await _ready;
-    final scope = _scope;
+    if (!_isLeaseCurrent(lease)) return;
     final next = Map<String, DayOverride>.from(state);
     final key = fmtIsoDay(day);
     if (override.isEmpty) {
@@ -386,54 +401,64 @@ class DayOverrideController extends Notifier<Map<String, DayOverride>> {
       next[key] = override;
     }
     state = next;
-    await _persist(scope, next);
+    await _persist(lease, next);
   }
 
   Future<void> clear(DateTime day) async {
+    final lease = _lease;
+    if (!lease.hasResolvedIdentity) return;
     await _ready;
-    final scope = _scope;
+    if (!_isLeaseCurrent(lease)) return;
     final next = Map<String, DayOverride>.from(state)..remove(fmtIsoDay(day));
     state = next;
-    await _persist(scope, next);
+    await _persist(lease, next);
   }
 
   Future<void> toggleLock(DateTime day) async {
+    final lease = _lease;
+    if (!lease.hasResolvedIdentity) return;
     await _ready;
-    final scope = _scope;
+    if (!_isLeaseCurrent(lease)) return;
     final key = fmtIsoDay(day);
     final current = state[key];
     if (current == null) return;
     final next = Map<String, DayOverride>.from(state)
       ..[key] = current.copyWith(locked: !current.locked);
     state = next;
-    await _persist(scope, next);
+    await _persist(lease, next);
   }
 
   /// 服务端拉到新数据时调用：未锁定的修改如果已经过时就让位。
   Future<void> reconcile(Overview overview) async {
+    final lease = _lease;
+    if (!lease.hasResolvedIdentity) return;
     await _ready;
-    final scope = _scope;
+    if (!_isLeaseCurrent(lease)) return;
     final key = fmtIsoDay(overview.date);
     final current = state[key];
     if (current == null || !current.isStale(overview)) return;
     final next = Map<String, DayOverride>.from(state)..remove(key);
     state = next;
-    await _persist(scope, next);
+    await _persist(lease, next);
   }
 
-  Future<void> _persist(String scope, Map<String, DayOverride> value) async {
+  Future<void> _persist(
+    SessionLease lease,
+    Map<String, DayOverride> value,
+  ) async {
     final generation = ++_persistGeneration;
     try {
       final prefs = await SharedPreferences.getInstance();
       // 更晚的一次写入已经排队或已落盘时，这次的结果作废，避免乱序覆盖。
-      if (generation != _persistGeneration || scope != _scope) return;
-      final key = _keyFor(scope);
+      if (generation != _persistGeneration || !_isLeaseCurrent(lease)) return;
+      final store = ScopedPreferenceStore(prefs);
       if (value.isEmpty) {
-        await prefs.remove(key);
+        await store.remove(_keyPrefix, lease);
         return;
       }
-      await prefs.setString(
-        key,
+      await store.writeString(
+        _keyPrefix,
+        lease,
         jsonEncode(value.map((key, item) => MapEntry(key, item.toJson()))),
       );
     } catch (_) {
