@@ -36,6 +36,13 @@ final _now = DateTime.now();
 
 void _noop() {}
 
+/// Golden baselines in test/goldens/ were captured on macOS. Font rasterisation
+/// differs enough on Windows/Linux (25%+ pixel diff) that comparing them there
+/// only produces noise, so these run on the macOS CI runner.
+void goldenTest(String description, Future<void> Function(WidgetTester) body) {
+  testWidgets(description, body, skip: !Platform.isMacOS);
+}
+
 final _overview = Overview(
   date: _today,
   isToday: true,
@@ -246,7 +253,7 @@ void main() {
     expect(tester.takeException(), isNull);
   }
 
-  testWidgets('iOS 概览页预览', (tester) async {
+  goldenTest('iOS 概览页预览', (tester) async {
     await pumpPreview(
       tester,
       logicalSize: const Size(393, 852),
@@ -259,7 +266,7 @@ void main() {
     );
   });
 
-  testWidgets('iOS 概览页 320pt 预览', (tester) async {
+  goldenTest('iOS 概览页 320pt 预览', (tester) async {
     await pumpPreview(
       tester,
       logicalSize: const Size(320, 568),
@@ -272,7 +279,7 @@ void main() {
     );
   });
 
-  testWidgets('iOS 概览页深色预览', (tester) async {
+  goldenTest('iOS 概览页深色预览', (tester) async {
     await pumpPreview(
       tester,
       logicalSize: const Size(393, 852),
@@ -285,7 +292,7 @@ void main() {
     );
   });
 
-  testWidgets('iOS Today 长按明细卡片预览', (tester) async {
+  goldenTest('iOS Today 长按明细卡片预览', (tester) async {
     await pumpPreview(
       tester,
       logicalSize: const Size(393, 852),
