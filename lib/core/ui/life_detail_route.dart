@@ -114,7 +114,9 @@ class _LifeCupertinoDetailRoute<T> extends CupertinoPageRoute<T> {
       context,
       animation,
       secondaryAnimation,
-      child,
+      // 给详情页内容一层独立缓存：iOS 侧滑/返回时只做位移动画，
+      // 不必每帧重新栅格化整页文字和卡片阴影。
+      RepaintBoundary(child: child),
     );
     // iOS 用系统原生的 push/pop（含左边缘返回）。额外的共享元素浮层会在
     // 侧滑时露出垫底色、并且每帧重建一次卡片，既发黑又掉帧。

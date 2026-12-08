@@ -1084,8 +1084,10 @@ class _DesktopDayBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    return LiquidGlass(
-      strong: true,
+    // 日期条用不透明表面：折射玻璃在切页/返回时会重算背景采样，
+    // 既掉帧又会在过渡帧里闪黑。
+    return ContentSurface(
+      role: ContentSurfaceRole.hero,
       padding: const EdgeInsets.fromLTRB(18, 11, 10, 11),
       borderRadius: BorderRadius.circular(AppRadius.xl),
       child: Row(
@@ -1240,8 +1242,9 @@ class _DaySwitcher extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = context.tokens;
     final subtitle = overview.isToday ? '今天' : '历史记录';
-    return LiquidGlass(
-      strong: true,
+    // 同上：日期选择条不挂折射玻璃，避免过渡时闪黑。
+    return ContentSurface(
+      role: ContentSurfaceRole.hero,
       padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 4),
       borderRadius: BorderRadius.circular(AppRadius.xl),
       child: Row(

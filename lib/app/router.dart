@@ -26,8 +26,11 @@ final _rootNavigatorKey = GlobalKey<NavigatorState>(debugLabel: 'root');
 
 final routerProvider = Provider<GoRouter>((ref) {
   final refresh = ValueNotifier<int>(0);
-  ref.listen<AsyncValue<SessionState>>(
-    sessionProvider,
+  // 只在"登录 / 退出"这种会改变重定向的状态上刷新路由。
+  // 之前监听整个 SessionState：离线提示、资料补全都会重建整棵路由，
+  // 正在返回或切页时就会卡住一下。
+  ref.listen<bool>(
+    sessionProvider.select((value) => value.value?.signedIn ?? false),
     (_, _) => refresh.value++,
   );
   ref.listen<bool>(welcomeDoneProvider, (_, _) => refresh.value++);

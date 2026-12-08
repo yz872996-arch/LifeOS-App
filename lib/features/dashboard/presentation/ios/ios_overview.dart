@@ -110,7 +110,6 @@ class _IosOverviewBody extends ConsumerWidget {
             ScrollReveal(
               order: 0,
               offset: 18,
-              scaleFrom: 0.99,
               child: _IosDateRow(
                 day: overview.date,
                 isToday: overview.isToday,
@@ -122,7 +121,6 @@ class _IosOverviewBody extends ConsumerWidget {
             ScrollReveal(
               order: 1,
               offset: 30,
-              scaleFrom: 0.972,
               child: _IosEnergyCard(
                 overview: overview,
                 breakdown: breakdown,
@@ -133,7 +131,6 @@ class _IosOverviewBody extends ConsumerWidget {
             ScrollReveal(
               order: 2,
               offset: 26,
-              scaleFrom: 0.976,
               child: _IosVitalsRow(
                 overview: overview,
                 onOpen: (metric) => onOpenMetric(metric),
@@ -143,14 +140,12 @@ class _IosOverviewBody extends ConsumerWidget {
             ScrollReveal(
               order: 3,
               offset: 24,
-              scaleFrom: 0.978,
               child: _IosSleepCard(overview: overview),
             ),
             const SizedBox(height: _IosSpacing.xl),
             ScrollReveal(
               order: 4,
               offset: 22,
-              scaleFrom: 0.98,
               child: _IosAdviceCard(
                 text: mergedAdvice(insight, overview, 'energy'),
               ),

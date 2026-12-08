@@ -42,8 +42,8 @@ class DetailScaffold extends StatelessWidget {
                       constraints: const BoxConstraints(
                         maxWidth: AppSpacing.desktopMaxContentWidth,
                       ),
-                      child: LiquidGlass(
-                        strong: true,
+                      child: ContentSurface(
+                        role: ContentSurfaceRole.hero,
                         padding: const EdgeInsets.fromLTRB(6, 7, 8, 7),
                         borderRadius: BorderRadius.circular(AppRadius.xl),
                         child: Row(

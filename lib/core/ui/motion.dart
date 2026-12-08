@@ -1,7 +1,5 @@
 import 'dart:async';
 import 'dart:math' as math;
-import 'dart:ui' show lerpDouble;
-
 import 'package:flutter/gestures.dart'
     show GestureBinding, PointerScrollEvent, PointerSignalEvent;
 import 'package:flutter/physics.dart';
@@ -513,15 +511,9 @@ class _SectionPageMotion extends StatelessWidget {
             child: child,
           ),
         );
-        // iOS 版多加一层轻微缩放，抄的是 GSAP "power3 + scale settle" 的手感：
-        // 新页从 96.8% 弹到原尺寸，旧页退到 98.2%，避免单纯平移的生硬。
-        if (Theme.of(context).platform != TargetPlatform.iOS) return content;
-        final scale = incoming ? 0.968 + 0.032 * travel : 1 - 0.018 * travel;
-        return Transform.scale(
-          scale: scale.clamp(0.0, 1.0),
-          alignment: Alignment.topCenter,
-          child: content,
-        );
+        // 只做淡入 + 位移，不做整页缩放：逐帧缩放会让 Flutter 每帧重新
+        // 栅格化整页文字和阴影，iPhone 上表现就是"切到总览卡一下"。
+        return content;
       },
     );
   }
@@ -538,7 +530,6 @@ class ScrollReveal extends StatefulWidget {
     required this.child,
     this.order = 0,
     this.offset = 44,
-    this.scaleFrom = 0.965,
     this.viewportAnchor = 0.96,
     this.viewportSettle = 0.52,
   });
@@ -546,7 +537,6 @@ class ScrollReveal extends StatefulWidget {
   final Widget child;
   final int order;
   final double offset;
-  final double scaleFrom;
   final double viewportAnchor;
   final double viewportSettle;
 
@@ -709,12 +699,8 @@ class _ScrollRevealState extends State<ScrollReveal> {
           opacity: 0.06 + value * 0.94,
           child: Transform.translate(
             offset: Offset(0, widget.offset * (1 - value)),
-            child: Transform.scale(
-              scale: lerpDouble(widget.scaleFrom, 1, value)!,
-              // The reveal only changes its own transform and opacity, so the
-              // child can keep a cached layer while the finger moves it.
-              child: RepaintBoundary(child: child),
-            ),
+            // 同样去掉逐帧缩放：卡片内是文字+阴影，缩放会让缓存层每帧失效。
+            child: RepaintBoundary(child: child),
           ),
         );
       },

@@ -460,7 +460,28 @@ void main() {
     addTearDown(container.dispose);
 
     expect(await container.read(serverOnlineProbeProvider)(), isTrue);
-    expect(paths, ['/api/health']);
+    expect(paths, ['/api/v1/health']);
+  });
+
+  test('回前台探测遇到 404 仍视为可达（链路通、路由无关）', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    server.listen((request) async {
+      request.response.statusCode = 404;
+      request.response.headers.contentType = ContentType.json;
+      request.response.write('{"detail":"Not Found"}');
+      await request.response.close();
+    });
+    addTearDown(() => server.close(force: true));
+    final container = ProviderContainer(
+      overrides: [
+        serverUrlProvider.overrideWith(
+          () => _FixedServerUrlController('http://127.0.0.1:${server.port}'),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    expect(await container.read(serverOnlineProbeProvider)(), isTrue);
   });
 
   test('回前台探测失败时快速返回 false，不抛出网络异常', () async {

@@ -27,7 +27,9 @@ final serverReachabilityProbeProvider = Provider<Future<bool> Function(String)>(
       final client = ApiClient(baseUrl: baseUrl);
       try {
         await client.getJson(
-          '/api/health',
+          // /api/health 是服务端"仅本机"接口，走 Funnel/反代会被 404，
+          // 必须用公开的 v1 健康端点，否则换服务器地址永远判失败。
+          '/api/v1/health',
           authenticated: false,
           connectTimeout: const Duration(seconds: 4),
           receiveTimeout: const Duration(seconds: 4),
@@ -52,13 +54,19 @@ final serverOnlineProbeProvider = Provider<Future<bool> Function()>((ref) {
     final client = ApiClient(baseUrl: baseUrl);
     try {
       await client.getJson(
-        '/api/health',
+        // 同上：公网可达的是 /api/v1/health。
+        '/api/v1/health',
         authenticated: false,
-        connectTimeout: const Duration(seconds: 2),
-        receiveTimeout: const Duration(seconds: 2),
+        // Funnel 中继偶尔抖一下，2 秒太紧，会把正常网络判成离线。
+        connectTimeout: const Duration(seconds: 4),
+        receiveTimeout: const Duration(seconds: 4),
         retryOnUnreachable: false,
       );
       return true;
+    } on ApiFailure catch (failure) {
+      // 服务器给了明确 HTTP 应答（哪怕 404）就说明链路是通的，
+      // 只有真正连不上/超时才判定离线。
+      return failure.statusCode != null;
     } catch (_) {
       return false;
     } finally {
