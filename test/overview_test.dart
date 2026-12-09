@@ -1,9 +1,42 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:lifeos_app/core/auth/session_lease.dart';
+import 'package:lifeos_app/core/auth/token_store.dart';
 import 'package:lifeos_app/core/platform/phone_health.dart';
 import 'package:lifeos_app/features/dashboard/application/overview_controller.dart';
 import 'package:lifeos_app/features/dashboard/application/day_override.dart';
 import 'package:lifeos_app/features/dashboard/domain/overview.dart';
 import 'package:lifeos_app/features/sources/application/phone_health_controller.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+class _FixedLeaseController extends SessionLeaseController {
+  @override
+  SessionLease build() => const SessionLease.anonymous();
+}
+
+class _FixedOverviewController extends OverviewController {
+  _FixedOverviewController(this.value);
+
+  final Overview value;
+
+  @override
+  Future<Overview> build() async => value;
+
+  @override
+  Future<String?> refresh({
+    bool force = false,
+    bool background = false,
+  }) async => null;
+}
+
+class _FixedPhoneHealthController extends PhoneHealthController {
+  _FixedPhoneHealthController(this.value);
+
+  final PhoneHealthState value;
+
+  @override
+  Future<PhoneHealthState> build() async => value;
+}
 
 void main() {
   test('手动修正能覆盖摄入、运动、睡眠和饮水', () {
@@ -163,43 +196,43 @@ void main() {
     expect(overview.isEmpty, isFalse);
   });
 
-  test('本机最新心率只覆盖今天，并保留采样时间和来源', () {
+  test('概览心率保持服务端日平均，不被本机瞬时心率覆盖', () async {
+    SharedPreferences.setMockInitialValues({});
     final today = DateTime.now();
-    final at = today.subtract(const Duration(minutes: 3));
+    final day =
+        '${today.year.toString().padLeft(4, '0')}-'
+        '${today.month.toString().padLeft(2, '0')}-'
+        '${today.day.toString().padLeft(2, '0')}';
     final overview = Overview.fromJson({
-      'date':
-          '${today.year.toString().padLeft(4, '0')}-'
-          '${today.month.toString().padLeft(2, '0')}-'
-          '${today.day.toString().padLeft(2, '0')}',
+      'date': day,
       'is_today': true,
       'vitals': {
-        'hr': {
-          'value': 70,
-          'at': at.subtract(const Duration(minutes: 5)).toIso8601String(),
-        },
+        'hr': {'value': 85.07, 'label': '平均心率'},
       },
     });
     final phone = PhoneHealthState(
       status: PhoneHealthStatus.unsupported(),
       latestHr: 102,
-      latestHrAt: at,
+      latestHrAt: today.subtract(const Duration(minutes: 2)),
       latestHrSource: 'Apple Watch',
       latestHrDay: DateTime(today.year, today.month, today.day),
     );
+    final container = ProviderContainer(
+      overrides: [
+        sessionLeaseProvider.overrideWith(_FixedLeaseController.new),
+        overviewProvider.overrideWith(() => _FixedOverviewController(overview)),
+        phoneHealthProvider.overrideWith(
+          () => _FixedPhoneHealthController(phone),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
 
-    final merged = applyLatestPhoneHeartRate(overview, phone);
-    expect(merged.vitals.hr?.value, 102);
-    expect(merged.vitals.hr?.at, at);
-    expect(merged.vitals.hr?.source, 'Apple Watch');
+    final server = await container.read(overviewProvider.future);
+    expect(server.vitals.hr?.value, 85.07);
 
-    final history = Overview.fromJson({
-      'date': '2026-12-01',
-      'is_today': false,
-      'vitals': {
-        'hr': {'value': 70},
-      },
-    });
-    expect(applyLatestPhoneHeartRate(history, phone).vitals.hr?.value, 70);
+    final effective = container.read(effectiveOverviewProvider).value;
+    expect(effective?.vitals.hr?.value, 85.07);
   });
 
   test('overview 能容忍空值和缺字段', () {

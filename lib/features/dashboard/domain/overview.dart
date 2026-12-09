@@ -51,6 +51,14 @@ class Overview {
   final Vitals vitals;
   final Advice? advice;
 
+  /// 指标列表是服务端按天汇总后的唯一口径，页面不要再各自遍历。
+  double? metricValue(String key) {
+    for (final metric in metrics) {
+      if (metric.key == key) return metric.value;
+    }
+    return null;
+  }
+
   Overview copyWith({Vitals? vitals}) => Overview(
     date: date,
     isToday: isToday,

@@ -9,6 +9,8 @@ import '../../../core/ui/detail_scaffold.dart';
 import '../../../core/ui/format.dart';
 import '../../../core/ui/liquid_glass.dart';
 import '../../../core/ui/motion.dart';
+import '../../appearance/presentation/appearance_screen.dart'
+    show PerformanceSettings;
 import '../../auth/application/session.dart';
 import '../../auth/application/scope_storage.dart';
 import '../../auth/data/auth_repository.dart';
@@ -29,7 +31,7 @@ class ThemeSettingsScreen extends ConsumerWidget {
     final t = context.tokens;
     return DetailScaffold(
       title: '主题与显示',
-      subtitle: '外观模式与文字对比度',
+      subtitle: '外观模式、动态背景与玻璃效果',
       child: LifeScrollSmoother(
         child: ListView(
           padding: const EdgeInsets.fromLTRB(
@@ -81,6 +83,12 @@ class ThemeSettingsScreen extends ConsumerWidget {
                           ),
                         ],
                       ),
+                    ),
+                    const SizedBox(height: AppSpacing.md),
+                    ContentSurface(
+                      role: ContentSurfaceRole.group,
+                      padding: const EdgeInsets.all(AppSpacing.md),
+                      child: const PerformanceSettings(),
                     ),
                     const SizedBox(height: AppSpacing.md),
                     ContentSurface(

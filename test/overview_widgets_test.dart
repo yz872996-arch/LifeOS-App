@@ -254,7 +254,7 @@ void main() {
     // 概览不再显示静息心率卡，最近样本只用心率卡标注数据日。
     expect(find.text('54'), findsNothing);
     expect(
-      find.text('${sampleDay.month}-${two(sampleDay.day)} 的数据'),
+      find.text('${sampleDay.month}-${two(sampleDay.day)} 的平均'),
       findsOneWidget,
     );
     expect(find.text('今日与近期都没有心率'), findsNothing);

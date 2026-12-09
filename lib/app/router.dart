@@ -6,7 +6,6 @@ import '../core/ui/motion.dart';
 import '../core/ui/life_icons.dart';
 import '../core/ui/life_detail_route.dart';
 import '../core/ui/route_transition.dart';
-import '../features/appearance/presentation/appearance_screen.dart';
 import '../features/auth/application/session.dart';
 import '../features/auth/presentation/auth_screen.dart';
 import '../features/dashboard/presentation/home_screen.dart';
@@ -134,8 +133,7 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/settings/appearance',
         parentNavigatorKey: _rootNavigatorKey,
-        pageBuilder: (context, state) =>
-            _settingsPage(context, state, const AppearanceScreen()),
+        redirect: (_, _) => '/settings/theme',
       ),
       GoRoute(
         path: '/settings/theme',

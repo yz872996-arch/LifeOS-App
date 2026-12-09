@@ -1055,23 +1055,49 @@ class MetricGrid extends StatelessWidget {
     );
   }
 
-  /// 最近一次心率：值来自最新一条 avg_hr 样本，底部标注更新时间。
+  /// 日平均心率：值来自服务端的 avg_hr 日汇总，不会被本机瞬时样本覆盖。
   _GridMetric _heartRateCard(BuildContext context) {
     final t = context.tokens;
-    final hr = overview.vitals.hr;
+    final sample = overview.vitals.hr;
+    final value = overview.metricValue('avg_hr') ?? sample?.value;
     return _GridMetric(
       id: 'hr',
-      label: '心率',
+      label: '平均心率',
       unit: 'bpm',
       icon: Icons.favorite_rounded,
       color: t.danger,
-      value: hr?.value,
+      value: value,
       format: (value) => fmtNumber(value),
-      series: const [],
+      series: [for (final day in trends) day.metricValue('avg_hr')],
       advice: mergedAdvice(insight, overview, 'hr'),
-      caption: hr == null ? '今日与近期都没有心率' : _vitalCaption(hr),
+      caption: sample == null
+          ? value == null
+                ? '今日与近期都没有心率'
+                : '${overview.isToday ? '今日' : '当日'}平均'
+          : _averageVitalCaption(sample, overview.isToday),
+      onTap: (_) => openGenericMetricAdvice(
+        context,
+        Metric(key: 'avg_hr', label: '平均心率', value: value, unit: 'bpm'),
+        day: overview.date,
+      ),
       onLongPress: onEdit == null ? null : () => onEdit!('hr'),
     );
+  }
+
+  String _averageVitalCaption(VitalSample sample, bool isToday) {
+    final source = sample.source?.trim();
+    final prefix = source == null || source.isEmpty ? '' : '$source · ';
+    final day = sample.day;
+    final now = DateTime.now();
+    final sameDay =
+        day != null &&
+        day.year == now.year &&
+        day.month == now.month &&
+        day.day == now.day;
+    if (day != null && !sameDay) {
+      return '$prefix${day.month}-${day.day.toString().padLeft(2, '0')} 的平均';
+    }
+    return '$prefix${isToday ? '今日平均' : '当日平均'}';
   }
 
   /// 压力：把 HRV 相对个人基线的偏离折算成 0-100 分和中文评级。
@@ -1388,9 +1414,5 @@ class SparklinePainter extends CustomPainter {
       !listEquals(oldDelegate.values, values) || oldDelegate.color != color;
 }
 
-double? _metricValue(Overview overview, String key) {
-  for (final metric in overview.metrics) {
-    if (metric.key == key) return metric.value;
-  }
-  return null;
-}
+double? _metricValue(Overview overview, String key) =>
+    overview.metricValue(key);

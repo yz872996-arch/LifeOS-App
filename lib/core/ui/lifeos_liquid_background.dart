@@ -14,6 +14,7 @@ class LifeOSLiquidBackground extends StatefulWidget {
     super.key,
     required this.brightness,
     this.motionIntensity = 1.0,
+    this.paused = false,
     this.scrollOffset,
     this.touchRadius = 120.0,
     this.child,
@@ -24,6 +25,13 @@ class LifeOSLiquidBackground extends StatefulWidget {
 
   /// 动态强度：0 表示完全静止（省电 / 减弱动态效果），1 为标准呼吸流动。
   final double motionIntensity;
+
+  /// 临时暂停重绘（例如路由转场期间）。
+  ///
+  /// 与 [motionIntensity] 不同，暂停不会改变绘制器参数、也不会重建图层，
+  /// 只是停掉 15fps 的计时器；恢复时从原来的相位继续，避免转场结束的
+  /// 瞬间再触发一次全屏重绘，形成“回来了抽一下”的观感。
+  final bool paused;
 
   /// 页面滚动偏移，驱动 0.25x 视差。
   final ValueListenable<double>? scrollOffset;
@@ -42,10 +50,13 @@ class _LifeOSLiquidBackgroundState extends State<LifeOSLiquidBackground>
   static const _cycleDuration = Duration(seconds: 30);
   static const _pressInDuration = Duration(milliseconds: 220);
   static const _releaseDuration = Duration(milliseconds: 1200);
+
   /// 背景是低频呼吸感，15fps 足够；60fps 全屏着色器会白白发热。
   static const _frameInterval = Duration(milliseconds: 66);
+
   /// 着色器降采样倍率：1/3 分辨率渲染再放大，像素量只剩 1/9。
   static const _shaderDownsample = 3.0;
+
   /// 触控形变不需要跟满屏幕刷新率：40ms 一次在视觉上仍然连续，
   /// 但全屏着色器的重绘次数从 120 次/秒降到 25 次/秒。
   static const _touchInterval = Duration(milliseconds: 40);
@@ -140,7 +151,7 @@ class _LifeOSLiquidBackgroundState extends State<LifeOSLiquidBackground>
 
   void _syncLoopState() {
     final intensity = widget.motionIntensity.clamp(0.0, 1.0);
-    final shouldRun = intensity > 0.001 && _active;
+    final shouldRun = intensity > 0.001 && _active && !widget.paused;
     if (!shouldRun) {
       _phaseClock.stop();
       _frameTimer?.cancel();
@@ -148,7 +159,9 @@ class _LifeOSLiquidBackgroundState extends State<LifeOSLiquidBackground>
     } else {
       _phaseClock.start();
       _frameTimer ??= Timer.periodic(_frameInterval, (_) {
-        _frameTick.value = _frameTick.value == 1 << 30 ? 0 : _frameTick.value + 1;
+        _frameTick.value = _frameTick.value == 1 << 30
+            ? 0
+            : _frameTick.value + 1;
       });
     }
   }
@@ -160,6 +173,9 @@ class _LifeOSLiquidBackgroundState extends State<LifeOSLiquidBackground>
       _darkFactor.value = widget.brightness == Brightness.dark ? 1.0 : 0.0;
     }
     if (oldWidget.motionIntensity != widget.motionIntensity) {
+      _syncLoopState();
+    }
+    if (oldWidget.paused != widget.paused) {
       _syncLoopState();
     }
     if (oldWidget.scrollOffset != widget.scrollOffset) {
@@ -234,10 +250,10 @@ class _LifeOSLiquidBackgroundState extends State<LifeOSLiquidBackground>
                   : LayoutBuilder(
                       builder: (context, constraints) {
                         const scale = _shaderDownsample;
-                        final width =
-                            (constraints.maxWidth / scale).ceilToDouble();
-                        final height =
-                            (constraints.maxHeight / scale).ceilToDouble();
+                        final width = (constraints.maxWidth / scale)
+                            .ceilToDouble();
+                        final height = (constraints.maxHeight / scale)
+                            .ceilToDouble();
                         return ClipRect(
                           child: Transform.scale(
                             scale: scale,
@@ -256,8 +272,10 @@ class _LifeOSLiquidBackgroundState extends State<LifeOSLiquidBackground>
                                   touchPos: _touchPos,
                                   darkFactor: _darkFactor,
                                   scrollOffset: _scrollSource,
-                                  motionIntensity: widget.motionIntensity
-                                      .clamp(0.0, 1.0),
+                                  motionIntensity: widget.motionIntensity.clamp(
+                                    0.0,
+                                    1.0,
+                                  ),
                                   touchRadius: widget.touchRadius,
                                   downsample: scale,
                                   repaint: _repaintListenable!,

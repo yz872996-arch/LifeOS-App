@@ -292,7 +292,6 @@ class _LifeOsAppState extends ConsumerState<LifeOsApp>
     final tint = ref.watch(
       backdropSettingsProvider.select((settings) => settings.glassTint.color),
     );
-    final routeTransitioning = ref.watch(routeTransitionProvider);
     ref.listen<String>(accountScopeProvider, (previous, next) {
       if (previous != null && previous != next) {
         unawaited(ref.read(overviewCacheProvider).clearScope(previous));
@@ -332,24 +331,39 @@ class _LifeOsAppState extends ConsumerState<LifeOsApp>
         if (Theme.of(context).platform == TargetPlatform.iOS) {
           // iOS 用 FragmentProgram 液态背景；LiquidGlassHost 仍要保留，
           // 卡片才会走真实的折射镜片而不是降级的 Lite 表面。
-          return LiquidGlassHost(
-            child: LifeOSLiquidBackground(
-              brightness: Theme.of(context).brightness,
-              // 转场期间背景暂停重绘：顶栏模糊和玻璃镜片每帧都要采样背景，
-              // 两套逐帧工作叠在一起正是入/出页面停顿的来源。
-              motionIntensity:
-                  MediaQuery.disableAnimationsOf(context) || routeTransitioning
-                  ? 0
-                  : 1,
-              child: app,
-            ),
-          );
+          return _LiquidAppShell(child: app);
         }
         return AmbientBackdrop(child: app);
       },
       locale: const Locale('zh', 'CN'),
       supportedLocales: const [Locale('zh', 'CN'), Locale('en')],
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
+    );
+  }
+}
+
+/// 只在路由转场状态变化时重建自己。
+///
+/// 之前 `routeTransitioning` 由 [_LifeOsAppState.build] 直接 watch，转场开始和
+/// 结束都会重建整个 MaterialApp / Router，返回最后一帧正好落在这上面，就会
+/// 出现“画面抽一下”。背景暂停改由 [LifeOSLiquidBackground.paused] 处理：
+/// 既不重建上层页面树，也不改变绘制器参数，恢复时从原相位继续。
+class _LiquidAppShell extends ConsumerWidget {
+  const _LiquidAppShell({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final paused = ref.watch(routeTransitionProvider);
+    return LiquidGlassHost(
+      child: LifeOSLiquidBackground(
+        brightness: Theme.of(context).brightness,
+        // 减少动态效果时整段静止；普通转场只暂停重绘，参数保持不变。
+        motionIntensity: MediaQuery.disableAnimationsOf(context) ? 0 : 1,
+        paused: paused,
+        child: child,
+      ),
     );
   }
 }

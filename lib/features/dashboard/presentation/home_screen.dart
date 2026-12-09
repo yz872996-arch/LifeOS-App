@@ -542,15 +542,11 @@ const Map<String, _MetricSpec> _metricSpecs = {
   ),
   'hrv': _MetricSpec(label: 'HRV', unit: 'ms', metricKey: 'hrv'),
   'weight': _MetricSpec(label: '体重', unit: 'kg', metricKey: 'weight_kg'),
-  'hr': _MetricSpec(label: '心率', unit: 'bpm', metricKey: 'heart_rate'),
+  'hr': _MetricSpec(label: '平均心率', unit: 'bpm', metricKey: 'avg_hr'),
 };
 
-double? _overviewMetricValue(Overview overview, String key) {
-  for (final metric in overview.metrics) {
-    if (metric.key == key) return metric.value;
-  }
-  return null;
-}
+double? _overviewMetricValue(Overview overview, String key) =>
+    overview.metricValue(key);
 
 double? _specValue(Overview overview, _MetricSpec spec) {
   final field = spec.dayField;

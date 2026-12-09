@@ -17,7 +17,8 @@ extension AppThemePreferenceX on AppThemePreference {
   };
 
   String get label => switch (this) {
-    AppThemePreference.system => '跟随系统',
+    // 分段控件在 390pt 宽度下放不下“跟随系统”，会被折成两行。
+    AppThemePreference.system => '系统',
     AppThemePreference.light => '浅色',
     AppThemePreference.dark => '深色',
   };

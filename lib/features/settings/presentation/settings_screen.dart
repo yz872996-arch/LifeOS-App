@@ -88,13 +88,6 @@ class SettingsScreen extends ConsumerWidget {
                           subtitle: '深色模式、动态背景与玻璃效果',
                           path: '/settings/theme',
                         ),
-                        _SettingsCategoryTile(
-                          icon: Icons.movie_filter_rounded,
-                          tint: t.info,
-                          title: '动态背景',
-                          subtitle: '壁纸、视频背景与模糊强度',
-                          path: '/settings/appearance',
-                        ),
                       ],
                     ),
                   ),

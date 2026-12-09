@@ -121,12 +121,8 @@ extension MetricKindX on MetricKind {
   };
 }
 
-double? _overviewMetric(Overview overview, String key) {
-  for (final metric in overview.metrics) {
-    if (metric.key == key) return metric.value;
-  }
-  return null;
-}
+double? _overviewMetric(Overview overview, String key) =>
+    overview.metricValue(key);
 
 class MetricPoint {
   const MetricPoint({required this.day, required this.value});
@@ -828,100 +824,89 @@ class _DetailBody extends ConsumerWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        ScrollReveal(
-          order: 0,
-          child: _MetricHeroCard(
-            kind: kind,
-            day: request.day,
-            valueText: today == null ? '—' : kind.format(today),
-            rightLabel: average == null
-                ? '近 7 天暂无记录'
-                : '7 天平均 ${kind.format(average)}',
-          ),
+        // 详情页从卡片位移动画进入，本身不再叠淡入 reveal：
+        // 每个 reveal 都会给卡片套一层 Opacity(saveLayer)，返回时整页无法
+        // 走缓存层，正好在最后一帧表现为“抽一下”。
+        _MetricHeroCard(
+          kind: kind,
+          day: request.day,
+          valueText: today == null ? '—' : kind.format(today),
+          rightLabel: average == null
+              ? '近 7 天暂无记录'
+              : '7 天平均 ${kind.format(average)}',
         ),
         const SizedBox(height: AppSpacing.md),
-        ScrollReveal(
-          order: 1,
-          child: ContentSurface(
-            padding: const EdgeInsets.fromLTRB(14, 14, 14, 10),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text(
-                  '近 7 天',
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: t.textMuted,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                const SizedBox(height: AppSpacing.sm),
-                _TrendChart(points: points, color: color, kind: kind),
-              ],
-            ),
-          ),
-        ),
-        const SizedBox(height: AppSpacing.md),
-        ScrollReveal(
-          order: 2,
-          child: Row(
+        ContentSurface(
+          padding: const EdgeInsets.fromLTRB(14, 14, 14, 10),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Expanded(
-                child: _SummaryBox(
-                  label: '平均',
-                  value: average == null ? '—' : kind.format(average),
-                ),
+              Text(
+                '近 7 天',
+                style: Theme.of(context).textTheme.bodySmall
+                    ?.copyWith(color: t.textMuted, fontWeight: FontWeight.w700),
               ),
-              const SizedBox(width: AppSpacing.sm),
-              Expanded(
-                child: _SummaryBox(
-                  label: '最高',
-                  value: peak == null ? '—' : kind.format(peak),
-                ),
-              ),
-              const SizedBox(width: AppSpacing.sm),
-              Expanded(
-                child: _SummaryBox(
-                  label: '最低',
-                  value: low == null ? '—' : kind.format(low),
-                ),
-              ),
+              const SizedBox(height: AppSpacing.sm),
+              _TrendChart(points: points, color: color, kind: kind),
             ],
           ),
         ),
-        const SizedBox(height: AppSpacing.lg),
-        ScrollReveal(
-          order: 3,
-          child: ContentSurface(
-            padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
-            child: ai.when(
-              loading: () => _AnalysisContent(
-                // 趋势一到就先给本地结论，AI 只是随后增强。
-                title: 'AI 正在分析 · 本地结论已可查看',
-                analysis: local,
-                color: t.info,
-                busy: true,
+        const SizedBox(height: AppSpacing.md),
+        Row(
+          children: [
+            Expanded(
+              child: _SummaryBox(
+                label: '平均',
+                value: average == null ? '—' : kind.format(average),
               ),
-              error: (_, _) => _AnalysisContent(
-                title: '本地分析',
-                analysis: local,
-                color: t.textMuted,
-                unavailable: true,
-                onRetry: () => _retryInsight(ref, request),
-              ),
-              data: (value) => value == null
-                  ? _AnalysisContent(
-                      title: '本地分析',
-                      analysis: local,
-                      color: t.textMuted,
-                      unavailable: true,
-                      onRetry: () => _retryInsight(ref, request),
-                    )
-                  : _AnalysisContent(
-                      title: 'AI 解析',
-                      analysis: value,
-                      color: t.info,
-                    ),
             ),
+            const SizedBox(width: AppSpacing.sm),
+            Expanded(
+              child: _SummaryBox(
+                label: '最高',
+                value: peak == null ? '—' : kind.format(peak),
+              ),
+            ),
+            const SizedBox(width: AppSpacing.sm),
+            Expanded(
+              child: _SummaryBox(
+                label: '最低',
+                value: low == null ? '—' : kind.format(low),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: AppSpacing.lg),
+        ContentSurface(
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+          child: ai.when(
+            loading: () => _AnalysisContent(
+              // 趋势一到就先给本地结论，AI 只是随后增强。
+              title: 'AI 正在分析 · 本地结论已可查看',
+              analysis: local,
+              color: t.info,
+              busy: true,
+            ),
+            error: (_, _) => _AnalysisContent(
+              title: '本地分析',
+              analysis: local,
+              color: t.textMuted,
+              unavailable: true,
+              onRetry: () => _retryInsight(ref, request),
+            ),
+            data: (value) => value == null
+                ? _AnalysisContent(
+                    title: '本地分析',
+                    analysis: local,
+                    color: t.textMuted,
+                    unavailable: true,
+                    onRetry: () => _retryInsight(ref, request),
+                  )
+                : _AnalysisContent(
+                    title: 'AI 解析',
+                    analysis: value,
+                    color: t.info,
+                  ),
           ),
         ),
       ],

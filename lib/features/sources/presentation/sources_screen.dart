@@ -486,14 +486,19 @@ class _PhoneHealthCard extends ConsumerWidget {
         data: (state) {
           final status = state.status;
           final ios = status.platform == 'ios';
-          // Apple 只对付费开发者账号签发 HealthKit entitlement；
-          // 免费签名（Sideloadly / 个人 Team）装上去会直接报
-          // "Missing com.apple.developer.healthkit entitlement"。
-          final needsPaidAccount = ios && !status.permissionGranted;
+          // 是否缺少 entitlement 与“还没授权健康读取”是两件事：
+          // 前者是安装包签名问题，后者只需用户在健康 App 里授权。
+          final errorText = (status.error ?? '').toLowerCase();
+          final missingEntitlement =
+              ios &&
+              (errorText.contains('entitlement') ||
+                  errorText.contains('com.apple.healthkit'));
+          final needsPermission =
+              ios && !missingEntitlement && !status.permissionGranted;
           return Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              if (needsPaidAccount) ...[
+              if (missingEntitlement || needsPermission) ...[
                 Container(
                   padding: const EdgeInsets.fromLTRB(11, 9, 11, 9),
                   margin: const EdgeInsets.only(bottom: AppSpacing.sm),
@@ -513,8 +518,12 @@ class _PhoneHealthCard extends ConsumerWidget {
                       const SizedBox(width: AppSpacing.xs),
                       Expanded(
                         child: Text(
-                          '需付费 Apple 开发者账号（¥688/年）。免费签名会被系统拒绝。'
-                          '现在用上方的 Marrow 自动化就够了，这里可以不管。',
+                          missingEntitlement
+                              ? '当前安装包没有 HealthKit 权限，系统读取会被拒绝。'
+                                    '请用 xtool 安装带 HealthKit entitlement 的签名包后，'
+                                    '再打开下方开关。'
+                              : '还没有获得健康读取权限。点下方“打开健康权限”，'
+                                    '允许步数、心率、活动能量与锻炼时间。',
                           style: Theme.of(context).textTheme.bodySmall
                               ?.copyWith(color: t.amber, height: 1.5),
                         ),

@@ -15,6 +15,7 @@ import '../../../core/ui/detail_scaffold.dart';
 import '../../../core/ui/liquid_glass.dart';
 import '../../../core/ui/motion.dart';
 import '../application/backdrop_settings.dart';
+import '../data/backdrop_files.dart';
 
 class PerformanceSettings extends ConsumerWidget {
   const PerformanceSettings({super.key});
@@ -230,14 +231,7 @@ class PerformanceSettings extends ConsumerWidget {
       await File(picked.path).copy(target.path);
       controller.setCustomImage(target.path);
       if (previous != null && previous != target.path) {
-        final old = File(previous);
-        if (old.existsSync()) {
-          try {
-            await old.delete();
-          } catch (_) {
-            // 旧文件被占用时留给系统清理。
-          }
-        }
+        await deleteBackdropFile(previous);
       }
     } catch (error) {
       if (!context.mounted) return;
@@ -251,15 +245,7 @@ class PerformanceSettings extends ConsumerWidget {
     String? previous,
   ) async {
     controller.clearCustomImage();
-    if (previous == null) return;
-    final old = File(previous);
-    if (old.existsSync()) {
-      try {
-        await old.delete();
-      } catch (_) {
-        // 忽略清理失败。
-      }
-    }
+    await deleteBackdropFile(previous);
   }
 
   Future<void> _pickBackdropVideo(
@@ -297,14 +283,7 @@ class PerformanceSettings extends ConsumerWidget {
       await source.copy(target.path);
       controller.setCustomVideo(target.path);
       if (previous != null && previous != target.path) {
-        final old = File(previous);
-        if (old.existsSync()) {
-          try {
-            await old.delete();
-          } catch (_) {
-            // 旧文件被占用时留给系统清理。
-          }
-        }
+        await deleteBackdropFile(previous);
       }
     } catch (error) {
       if (!context.mounted) return;
@@ -318,15 +297,7 @@ class PerformanceSettings extends ConsumerWidget {
     String? previous,
   ) async {
     controller.clearCustomVideo();
-    if (previous == null) return;
-    final old = File(previous);
-    if (old.existsSync()) {
-      try {
-        await old.delete();
-      } catch (_) {
-        // 忽略清理失败。
-      }
-    }
+    await deleteBackdropFile(previous);
   }
 }
 

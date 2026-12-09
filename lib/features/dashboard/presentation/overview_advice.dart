@@ -10,7 +10,9 @@ String localOverviewAdvice(Overview overview, String key) {
     'intake' => _intakeAdvice(overview),
     'water' => _waterAdvice(overview.waterMl.toDouble()),
     'steps' => _stepsAdvice(_steps(overview)),
-    'hr' => _heartRateAdvice(overview.vitals.hr?.value),
+    'hr' => _heartRateAdvice(
+      _metric(overview, 'avg_hr') ?? overview.vitals.hr?.value,
+    ),
     'stress' => _stressAdvice(overview.vitals.stress?.score),
     'sleep' => _sleepAdvice(
       overview.sleep.hours ?? _metric(overview, 'sleep_hours'),
@@ -104,12 +106,12 @@ String _stepsAdvice(double steps) {
 String _heartRateAdvice(double? hr) {
   if (hr == null) return '今天还没有心率样本，确认手表贴紧手腕后再同步。';
   if (hr > 110) {
-    return '当前心率 ${fmtNumber(hr)} bpm，静坐 3 分钟后复测；仍高于 100 再考虑就医。';
+    return '今日平均心率 ${fmtNumber(hr)} bpm，偏高；静坐 3 分钟后复测，仍高于 100 再考虑就医。';
   }
   if (hr < 50) {
-    return '当前心率 ${fmtNumber(hr)} bpm，若头晕或乏力先坐下复测；无症状可继续观察。';
+    return '今日平均心率 ${fmtNumber(hr)} bpm，偏低；若头晕或乏力先坐下复测，无症状可继续观察。';
   }
-  return '当前心率 ${fmtNumber(hr)} bpm，处在日常区间；不需要额外处理。';
+  return '今日平均心率 ${fmtNumber(hr)} bpm，处在日常区间；不需要额外处理。';
 }
 
 String _stressAdvice(int? score) {

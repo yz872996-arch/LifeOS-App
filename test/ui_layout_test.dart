@@ -242,7 +242,7 @@ void main() {
         find.descendant(of: find.byType(MetricGrid), matching: find.text('步数')),
         findsNothing,
       );
-      expect(find.text('心率'), findsOneWidget);
+      expect(find.text('平均心率'), findsOneWidget);
       expect(find.text('压力'), findsOneWidget);
       expect(find.text('睡眠'), findsOneWidget);
       expect(find.text('静息心率'), findsNothing);
@@ -258,7 +258,6 @@ void main() {
     testWidgets('设置页 ${size.width.toInt()}px 无溢出', (tester) async {
       await pumpAt(tester, const SettingsScreen(), size);
       expect(find.text('主题与显示'), findsOneWidget);
-      expect(find.text('动态背景'), findsOneWidget);
       expect(find.text('个人目标'), findsOneWidget);
       expect(find.text('数据来源'), findsOneWidget);
       expect(find.text('AI 与隐私'), findsOneWidget);
@@ -390,11 +389,11 @@ void main() {
       const Size(390, 844),
     );
 
-    await tester.longPress(find.text('心率').first);
+    await tester.longPress(find.text('平均心率').first);
     await tester.pumpAndSettle();
 
     // 长按只改这一张卡；整天编辑从弹层底部进入。
-    expect(find.text('修改「心率」'), findsOneWidget);
+    expect(find.text('修改「平均心率」'), findsOneWidget);
     expect(find.byType(DetailScaffold), findsNothing);
 
     await tester.tap(find.text('修改一整天的数据'));

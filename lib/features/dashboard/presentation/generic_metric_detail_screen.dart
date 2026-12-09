@@ -128,78 +128,70 @@ class GenericMetricDetailScreen extends ConsumerWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  ScrollReveal(
-                    order: 0,
-                    child: ContentSurface(
-                      role: ContentSurfaceRole.hero,
-                      padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
-                      child: Row(
-                        children: [
-                          SurfaceIcon(
-                            icon: Icons.monitor_heart_rounded,
-                            size: 38,
-                            iconSize: 19,
-                            color: t.info,
-                          ),
-                          const SizedBox(width: AppSpacing.sm),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  metric.label,
-                                  style: Theme.of(context).textTheme.bodySmall
-                                      ?.copyWith(color: t.textMuted),
+                  ContentSurface(
+                    role: ContentSurfaceRole.hero,
+                    padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
+                    child: Row(
+                      children: [
+                        SurfaceIcon(
+                          icon: Icons.monitor_heart_rounded,
+                          size: 38,
+                          iconSize: 19,
+                          color: t.info,
+                        ),
+                        const SizedBox(width: AppSpacing.sm),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                metric.label,
+                                style: Theme.of(context).textTheme.bodySmall
+                                    ?.copyWith(color: t.textMuted),
+                              ),
+                              const SizedBox(height: 3),
+                              Text(
+                                _formatMetricValue(metric),
+                                style: const TextStyle(
+                                  fontSize: 32,
+                                  height: 1.05,
+                                  fontWeight: FontWeight.w800,
+                                  letterSpacing: 0,
+                                  fontFeatures: [FontFeature.tabularFigures()],
                                 ),
-                                const SizedBox(height: 3),
-                                Text(
-                                  _formatMetricValue(metric),
-                                  style: const TextStyle(
-                                    fontSize: 32,
-                                    height: 1.05,
-                                    fontWeight: FontWeight.w800,
-                                    letterSpacing: 0,
-                                    fontFeatures: [
-                                      FontFeature.tabularFigures(),
-                                    ],
-                                  ),
-                                ),
-                              ],
-                            ),
+                              ),
+                            ],
                           ),
-                        ],
-                      ),
+                        ),
+                      ],
                     ),
                   ),
                   const SizedBox(height: AppSpacing.md),
-                  ScrollReveal(
-                    order: 1,
-                    child: ContentSurface(
-                      padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
-                      child: insight.when(
-                        loading: () => _AdviceBody(
-                          title: 'AI 正在结合历史数据分析',
-                          text: local,
-                          busy: true,
+                  ContentSurface(
+                    padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+                    child: insight.when(
+                      loading: () => _AdviceBody(
+                        title: 'AI 正在结合历史数据分析',
+                        text: local,
+                        busy: true,
+                      ),
+                      error: (_, _) => _AdviceBody(
+                        title: '本地建议',
+                        text: local,
+                        unavailable: true,
+                        onRetry: () => ref.invalidate(
+                          genericMetricInsightProvider(request),
                         ),
-                        error: (_, _) => _AdviceBody(
-                          title: '本地建议',
-                          text: local,
-                          unavailable: true,
-                          onRetry: () => ref.invalidate(
-                            genericMetricInsightProvider(request),
-                          ),
-                        ),
-                        data: (value) => _AdviceBody(
-                          title: value == null ? '本地建议' : 'AI 解析',
-                          text: value ?? local,
-                          unavailable: value == null,
-                          onRetry: value == null
-                              ? () => ref.invalidate(
-                                  genericMetricInsightProvider(request),
-                                )
-                              : null,
-                        ),
+                      ),
+                      data: (value) => _AdviceBody(
+                        title: value == null ? '本地建议' : 'AI 解析',
+                        text: value ?? local,
+                        unavailable: value == null,
+                        onRetry: value == null
+                            ? () => ref.invalidate(
+                                genericMetricInsightProvider(request),
+                              )
+                            : null,
                       ),
                     ),
                   ),

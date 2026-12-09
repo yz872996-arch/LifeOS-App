@@ -8,7 +8,6 @@ import '../../../core/auth/token_store.dart';
 import '../../../core/platform/app_startup_diagnostics.dart';
 import '../../../core/ui/format.dart';
 import '../../auth/application/session.dart';
-import '../../sources/application/phone_health_controller.dart';
 import 'data_freshness.dart';
 import 'day_override.dart';
 import '../data/dashboard_repository.dart';
@@ -51,41 +50,10 @@ final overviewRefreshingProvider =
 final effectiveOverviewProvider = Provider<AsyncValue<Overview>>((ref) {
   final async = ref.watch(overviewProvider);
   final overrides = ref.watch(dayOverrideProvider);
-  final phoneHealth = ref.watch(phoneHealthProvider).value;
   return async.whenData((overview) {
-    final corrected = applyDayOverride(
-      overview,
-      overrides[fmtIsoDay(overview.date)],
-    );
-    return applyLatestPhoneHeartRate(corrected, phoneHealth);
+    return applyDayOverride(overview, overrides[fmtIsoDay(overview.date)]);
   });
 });
-
-/// 服务端概览可能还没落库到刚才的 HealthKit 样本；今天直接叠加本机最新值。
-/// 历史日期不参与，防止昨天的样本被当成今天的实时心率。
-Overview applyLatestPhoneHeartRate(
-  Overview overview,
-  PhoneHealthState? phoneHealth,
-) {
-  if (!overview.isToday || phoneHealth == null) return overview;
-  final value = phoneHealth.latestHr;
-  final at = phoneHealth.latestHrAt;
-  if (value == null || value <= 0 || at == null) return overview;
-
-  final existing = overview.vitals.hr;
-  if (existing?.at != null && !at.isAfter(existing!.at!)) return overview;
-  final source = phoneHealth.latestHrSource?.trim();
-  return overview.copyWith(
-    vitals: overview.vitals.copyWith(
-      hr: VitalSample(
-        value: value,
-        at: at,
-        day: phoneHealth.latestHrDay ?? DateTime(at.year, at.month, at.day),
-        source: source == null || source.isEmpty ? null : source,
-      ),
-    ),
-  );
-}
 
 /// 首页微型趋势：近 7 天概览一次取回；失败时静默降级为“暂无趋势”。
 final overviewTrendProvider = FutureProvider.autoDispose<List<Overview>>((

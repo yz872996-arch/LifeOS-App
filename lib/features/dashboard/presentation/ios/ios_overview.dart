@@ -415,11 +415,7 @@ class _IosEnergyCard extends StatelessWidget {
                     color: palette.primary,
                     tabular: true,
                   ),
-                  unitStyle: _iosText(
-                    context,
-                    11,
-                    color: palette.secondary,
-                  ),
+                  unitStyle: _iosText(context, 11, color: palette.secondary),
                 );
                 final stats = Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1108,16 +1104,21 @@ class _IosVitalsRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final hr = overview.vitals.hr;
+    final average = overview.metricValue('avg_hr') ?? hr?.value;
     final stress = overview.vitals.stress;
     final cardiac = _IosVitalCard(
       icon: LifeIcons.heartRate,
       iconColor: const Color(0xFFFF453A),
-      label: '心率',
-      value: hr == null ? '—' : fmtNumber(hr.value),
-      unit: hr == null ? '' : 'bpm',
-      caption: hr?.at == null ? '等待同步' : _heartRateCaption(hr!),
+      label: '平均心率',
+      value: average == null ? '—' : fmtNumber(average),
+      unit: average == null ? '' : 'bpm',
+      caption: average == null
+          ? '等待同步'
+          : hr == null
+          ? (overview.isToday ? '今日平均' : '当日平均')
+          : _heartRateCaption(hr, overview.isToday),
       onTap: () =>
-          onOpen(Metric(key: 'hr', label: '心率', value: hr?.value, unit: 'bpm')),
+          onOpen(Metric(key: 'hr', label: '平均心率', value: average, unit: 'bpm')),
     );
     final mental = _IosVitalCard(
       icon: LifeIcons.stress,
@@ -1157,18 +1158,12 @@ class _IosVitalsRow extends StatelessWidget {
     );
   }
 
-  static String _relative(DateTime at) {
-    final diff = DateTime.now().difference(at);
-    if (diff.inMinutes < 1) return '刚刚';
-    if (diff.inMinutes < 60) return '${diff.inMinutes} 分钟前';
-    if (diff.inHours < 24) return '${diff.inHours} 小时前';
-    return '${diff.inDays} 天前';
-  }
-
-  static String _heartRateCaption(VitalSample sample) {
-    final relative = _relative(sample.at!);
+  /// 概览展示的是服务端日平均心率，不是手表最近一条瞬时样本；
+  /// 因此不能再用“3 分钟前”这类单点时间做说明。
+  static String _heartRateCaption(VitalSample sample, bool isToday) {
     final source = sample.source?.trim();
-    return source == null || source.isEmpty ? relative : '$source · $relative';
+    final prefix = source == null || source.isEmpty ? '' : '$source · ';
+    return '$prefix${isToday ? '今日平均' : '当日平均'}';
   }
 }
 
