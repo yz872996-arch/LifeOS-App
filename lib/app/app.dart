@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter/scheduler.dart';
 
 import '../core/auth/token_store.dart';
 import '../core/platform/system_integrations.dart';
@@ -10,6 +11,7 @@ import '../core/ui/format.dart';
 import '../core/ui/lifeos_liquid_background.dart';
 import '../core/ui/liquid_glass.dart';
 import '../core/ui/motion.dart';
+import '../core/ui/route_transition.dart';
 import '../features/auth/application/session.dart';
 import '../features/auth/application/scope_storage.dart';
 import '../features/appearance/application/backdrop_settings.dart';
@@ -39,6 +41,7 @@ class _LifeOsAppState extends ConsumerState<LifeOsApp>
   SystemIntentPayload? _pendingSystemIntent;
   late final SystemIntegrations _systemIntegrations;
   ProviderSubscription<AsyncValue<Overview>>? _overviewPublisher;
+  DateTime? _lastJankLogAt;
 
   @override
   void initState() {
@@ -46,6 +49,7 @@ class _LifeOsAppState extends ConsumerState<LifeOsApp>
     _systemIntegrations = ref.read(systemIntegrationsProvider);
     _lastOverviewRefreshAt = DateTime.now();
     WidgetsBinding.instance.addObserver(this);
+    SchedulerBinding.instance.addTimingsCallback(_reportSlowFrames);
     // 冷启动也走一次「同步 + 刷新」：缓存先上屏，网络结果到了再替换，
     // 用户能看到顶部的刷新动画，而不是盯着一个看起来没动静的页面。
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -63,9 +67,36 @@ class _LifeOsAppState extends ConsumerState<LifeOsApp>
       timer.cancel();
     }
     WidgetsBinding.instance.removeObserver(this);
+    SchedulerBinding.instance.removeTimingsCallback(_reportSlowFrames);
     _overviewPublisher?.close();
     _systemIntegrations.clearHandler();
     super.dispose();
+  }
+
+  /// 只记录明显掉帧，日志量很小；装到真机后可以从 idevicesyslog 里直接看到
+  /// 慢在 build 还是 raster，避免再靠猜。
+  void _reportSlowFrames(List<FrameTiming> timings) {
+    final now = DateTime.now();
+    final last = _lastJankLogAt;
+    if (last != null && now.difference(last) < const Duration(seconds: 2)) {
+      return;
+    }
+    for (final timing in timings) {
+      if (timing.totalSpan.inMilliseconds < 120) continue;
+      _lastJankLogAt = now;
+      final route = ref
+          .read(routerProvider)
+          .routerDelegate
+          .currentConfiguration
+          .uri
+          .toString();
+      debugPrint(
+        '[jank] route=$route total=${timing.totalSpan.inMilliseconds}ms '
+        'build=${timing.buildDuration.inMilliseconds}ms '
+        'raster=${timing.rasterDuration.inMilliseconds}ms',
+      );
+      break;
+    }
   }
 
   @override
@@ -261,6 +292,7 @@ class _LifeOsAppState extends ConsumerState<LifeOsApp>
     final tint = ref.watch(
       backdropSettingsProvider.select((settings) => settings.glassTint.color),
     );
+    final routeTransitioning = ref.watch(routeTransitionProvider);
     ref.listen<String>(accountScopeProvider, (previous, next) {
       if (previous != null && previous != next) {
         unawaited(ref.read(overviewCacheProvider).clearScope(previous));
@@ -303,7 +335,12 @@ class _LifeOsAppState extends ConsumerState<LifeOsApp>
           return LiquidGlassHost(
             child: LifeOSLiquidBackground(
               brightness: Theme.of(context).brightness,
-              motionIntensity: MediaQuery.disableAnimationsOf(context) ? 0 : 1,
+              // 转场期间背景暂停重绘：顶栏模糊和玻璃镜片每帧都要采样背景，
+              // 两套逐帧工作叠在一起正是入/出页面停顿的来源。
+              motionIntensity:
+                  MediaQuery.disableAnimationsOf(context) || routeTransitioning
+                  ? 0
+                  : 1,
               child: app,
             ),
           );

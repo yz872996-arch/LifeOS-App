@@ -131,77 +131,65 @@ class _Content extends ConsumerWidget {
               : AppSpacing.maxContentWidth;
           final padding = wide ? AppSpacing.desktopPage : AppSpacing.page;
           final primary = <Widget>[
-            ScrollReveal(
-              order: 0,
-              child: _DeviceCard(
-                probe: state.probe,
-                onReprobe: controller.reProbe,
-              ),
-            ),
+            _DeviceCard(probe: state.probe, onReprobe: controller.reProbe),
             const SizedBox(height: AppSpacing.lg),
-            const ScrollReveal(order: 1, child: _MarrowSyncCard()),
+            const _MarrowSyncCard(),
             const SizedBox(height: AppSpacing.lg),
-            const ScrollReveal(order: 2, child: _PhoneHealthCard()),
+            const _PhoneHealthCard(),
             const SizedBox(height: AppSpacing.lg),
-            ScrollReveal(
-              order: 3,
-              child: _AnswerCard(
-                answers: state.answers,
-                onChanged: controller.updateAnswers,
-              ),
+            _AnswerCard(
+              answers: state.answers,
+              onChanged: controller.updateAnswers,
             ),
           ];
-          final result = ScrollReveal(
-            order: 1,
-            child: _ResultCard(
-              state: state,
-              onExplain: controller.explainWithAi,
-            ),
+          final result = _ResultCard(
+            state: state,
+            onExplain: controller.explainWithAi,
           );
-          return LifeScrollSmoother(
-            child: ListView(
-              physics: const AlwaysScrollableScrollPhysics(),
-              padding: const EdgeInsets.only(bottom: AppSpacing.xl),
-              children: [
-                Center(
-                  child: ConstrainedBox(
-                    constraints: BoxConstraints(maxWidth: maxWidth),
-                    child: Padding(
-                      padding: EdgeInsets.fromLTRB(
-                        padding,
-                        wide ? AppSpacing.md : AppSpacing.xs,
-                        padding,
-                        0,
-                      ),
-                      child: wide
-                          ? Row(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Expanded(
-                                  flex: 5,
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.stretch,
-                                    children: primary,
-                                  ),
-                                ),
-                                const SizedBox(width: AppSpacing.lg),
-                                Expanded(flex: 7, child: result),
-                              ],
-                            )
-                          : Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                ...primary,
-                                const SizedBox(height: AppSpacing.lg),
-                                result,
-                              ],
-                            ),
+          // 这一页卡片多、层级深。转场时整页会被逐帧合成，
+          // 不再给每张卡加滚动入场动画，少一层 Opacity 就少一次离屏合成。
+          return ListView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: const EdgeInsets.only(bottom: AppSpacing.xl),
+            children: [
+              Center(
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(maxWidth: maxWidth),
+                  child: Padding(
+                    padding: EdgeInsets.fromLTRB(
+                      padding,
+                      wide ? AppSpacing.md : AppSpacing.xs,
+                      padding,
+                      0,
                     ),
+                    child: wide
+                        ? Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Expanded(
+                                flex: 5,
+                                child: Column(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  children: primary,
+                                ),
+                              ),
+                              const SizedBox(width: AppSpacing.lg),
+                              Expanded(flex: 7, child: result),
+                            ],
+                          )
+                        : Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              ...primary,
+                              const SizedBox(height: AppSpacing.lg),
+                              result,
+                            ],
+                          ),
                   ),
                 ),
-              ],
-            ),
+              ),
+            ],
           );
         },
       ),

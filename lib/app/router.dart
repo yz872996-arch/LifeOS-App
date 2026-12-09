@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../core/ui/motion.dart';
 import '../core/ui/life_icons.dart';
 import '../core/ui/life_detail_route.dart';
+import '../core/ui/route_transition.dart';
 import '../features/appearance/presentation/appearance_screen.dart';
 import '../features/auth/application/session.dart';
 import '../features/auth/presentation/auth_screen.dart';
@@ -26,6 +27,9 @@ final _rootNavigatorKey = GlobalKey<NavigatorState>(debugLabel: 'root');
 
 final routerProvider = Provider<GoRouter>((ref) {
   final refresh = ValueNotifier<int>(0);
+  final transitionObserver = LifeRouteTransitionObserver(
+    (active) => ref.read(routeTransitionProvider.notifier).set(active),
+  );
   // 只在"登录 / 退出"这种会改变重定向的状态上刷新路由。
   // 之前监听整个 SessionState：离线提示、资料补全都会重建整棵路由，
   // 正在返回或切页时就会卡住一下。
@@ -39,6 +43,7 @@ final routerProvider = Provider<GoRouter>((ref) {
     navigatorKey: _rootNavigatorKey,
     initialLocation: '/',
     refreshListenable: refresh,
+    observers: [transitionObserver],
     redirect: (context, state) {
       final session = ref.read(sessionProvider);
       final location = state.matchedLocation;
@@ -166,6 +171,7 @@ final routerProvider = Provider<GoRouter>((ref) {
   );
 
   ref.onDispose(() {
+    transitionObserver.dispose();
     router.dispose();
     refresh.dispose();
   });

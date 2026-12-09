@@ -31,6 +31,7 @@ class LifeDetailPage<T> extends Page<T> {
       builder: builder,
       debugLabel: debugLabel,
       flight: flight,
+      settings: this,
     );
   }
 }
@@ -55,12 +56,14 @@ Route<T> lifeDetailRoute<T>({
   String? debugLabel,
   LifeDetailFlight? flight,
   bool pageFades = true,
+  RouteSettings? settings,
 }) {
   return _LifeMaterialDetailRoute<T>(
     builder: builder,
     debugLabelOverride: debugLabel,
     flight: flight,
     pageFades: pageFades,
+    settings: settings,
   );
 }
 
@@ -69,18 +72,21 @@ Route<T> lifeDetailRouteForPlatform<T>({
   required WidgetBuilder builder,
   String? debugLabel,
   LifeDetailFlight? flight,
+  RouteSettings? settings,
 }) {
   if (Theme.of(context).platform == TargetPlatform.iOS) {
     return _LifeCupertinoDetailRoute<T>(
       builder: builder,
       debugLabelOverride: debugLabel,
       flight: flight,
+      settings: settings,
     );
   }
   return lifeDetailRoute<T>(
     builder: builder,
     debugLabel: debugLabel,
     flight: flight,
+    settings: settings,
   );
 }
 
@@ -89,6 +95,7 @@ class _LifeCupertinoDetailRoute<T> extends CupertinoPageRoute<T> {
     required super.builder,
     this.debugLabelOverride,
     required this.flight,
+    super.settings,
   });
 
   final LifeDetailFlight? flight;
@@ -130,6 +137,7 @@ class _LifeMaterialDetailRoute<T> extends PageRoute<T> {
     this.debugLabelOverride,
     required this.flight,
     required this.pageFades,
+    super.settings,
   });
 
   final WidgetBuilder builder;

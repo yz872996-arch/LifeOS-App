@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
+
 import 'package:flutter/gestures.dart'
     show GestureBinding, PointerScrollEvent, PointerSignalEvent;
 import 'package:flutter/physics.dart';
@@ -1098,52 +1099,57 @@ class _LifeBufferBarState extends State<LifeBufferBar>
         height: widget.height,
         child: ClipRRect(
           borderRadius: widget.borderRadius,
-          child: LayoutBuilder(
-            builder: (context, constraints) {
-              final travel = Curves.easeInOutSine.transform(_controller.value);
-              final bandWidth = math.max(22.0, constraints.maxWidth * 0.34);
-              return Stack(
-                fit: StackFit.expand,
-                children: [
-                  ColoredBox(color: trackColor),
-                  if (target != null)
-                    TweenAnimationBuilder<double>(
-                      tween: Tween<double>(begin: 0, end: target),
-                      duration: reduced ? Duration.zero : AppMotion.standard,
-                      curve: AppMotion.expoOut,
-                      builder: (context, value, _) => Align(
-                        alignment: Alignment.centerLeft,
-                        child: FractionallySizedBox(
-                          widthFactor: value,
-                          heightFactor: 1,
-                          child: ColoredBox(color: color),
+          child: AnimatedBuilder(
+            animation: _controller,
+            builder: (context, _) => LayoutBuilder(
+              builder: (context, constraints) {
+                final travel = Curves.easeInOutSine.transform(
+                  _controller.value,
+                );
+                final bandWidth = math.max(22.0, constraints.maxWidth * 0.34);
+                return Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    ColoredBox(color: trackColor),
+                    if (target != null)
+                      TweenAnimationBuilder<double>(
+                        tween: Tween<double>(begin: 0, end: target),
+                        duration: reduced ? Duration.zero : AppMotion.standard,
+                        curve: AppMotion.expoOut,
+                        builder: (context, value, _) => Align(
+                          alignment: Alignment.centerLeft,
+                          child: FractionallySizedBox(
+                            widthFactor: value,
+                            heightFactor: 1,
+                            child: ColoredBox(color: color),
+                          ),
                         ),
-                      ),
-                    )
-                  else
-                    Positioned(
-                      left: reduced
-                          ? constraints.maxWidth * 0.22
-                          : (constraints.maxWidth - bandWidth) * travel,
-                      top: 0,
-                      bottom: 0,
-                      width: bandWidth,
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            colors: [
-                              color.withValues(alpha: 0),
-                              color.withValues(alpha: 0.92),
-                              color.withValues(alpha: 0),
-                            ],
-                            stops: const [0, 0.5, 1],
+                      )
+                    else
+                      Positioned(
+                        left: reduced
+                            ? constraints.maxWidth * 0.22
+                            : (constraints.maxWidth - bandWidth) * travel,
+                        top: 0,
+                        bottom: 0,
+                        width: bandWidth,
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              colors: [
+                                color.withValues(alpha: 0),
+                                color.withValues(alpha: 0.92),
+                                color.withValues(alpha: 0),
+                              ],
+                              stops: const [0, 0.5, 1],
+                            ),
                           ),
                         ),
                       ),
-                    ),
-                ],
-              );
-            },
+                  ],
+                );
+              },
+            ),
           ),
         ),
       ),
